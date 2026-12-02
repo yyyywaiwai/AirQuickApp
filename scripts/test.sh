@@ -15,7 +15,7 @@ python3 tests/test-hybrid-sdk.py
 python3 tests/test-ble-discovery.py
 python3 tests/test-discovery-fetch.py
 python3 tests/test-lan-cache-wait.py
-python3 tests/test-outgoing-wifi.py
+python3 AirQuickCore/tests/p2p-sdk/test-outgoing-wifi.py .build/airquick-app/nearby-sdk-product
 bash tests/test-logs.sh
 bash tests/test-hotspot.sh
 bash tests/test-transport.sh

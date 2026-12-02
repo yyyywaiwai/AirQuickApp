@@ -31,14 +31,16 @@ tracker = 'connections/implementation/mediums/ble/discovered_peripheral_tracker'
 previous = old + [params, wait_discoverer, package]
 payload_manager = 'connections/implementation/payload_manager.cc'
 previous_tracker = previous + [tracker + '.cc', tracker + '.h']
-current = previous_tracker + [payload_manager]
+previous_file_wait = previous_tracker + [payload_manager]
+current = previous_tracker
+legacy_payload = b'previous Core payload manager\n'
 digest = lambda data: hashlib.sha256(data).hexdigest()
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     for d in ('AirQuickCore/scripts', 'AirQuickCore/vendor/google-nearby', 'scripts/nearby-app', 'baseline'):
         (root / d).mkdir(parents=True)
     baseline = root / 'baseline'
-    for name in set(old + current + previous_lan + ['other/file']) - {gate}:
+    for name in set(previous_file_wait + previous_lan + ['other/file']) - {gate}:
         p = baseline / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text('base ' + name + '\n')
@@ -50,9 +52,10 @@ with tempfile.TemporaryDirectory() as tmp:
     legacy = b'legacy stub'
     prepare = root / 'scripts/prepare-nearby-app.sh'
     def bake(manifest_text):
-        s = script.replace('da49b3896146dedc7c94a3483eed44b0cb185aadef9a4d03a4702ae2cd84f55b', digest(manifest_text.encode()))
+        s = script.replace('44eb74aeddfc5722cdaf2b8ccdbaf4abde597d4683acb8901a9654552d845c35', digest(manifest_text.encode()))
         s = s.replace('3ead27cda666a395fafcd05f7b070ab3347f092a2a74d7a5e0adc14efc3c34be', digest(b''))
         s = s.replace('440c6a388a8a579f9f6218a42439972aee5cc5fff7c06f77e810f9aa8608d601', digest(legacy))
+        s = s.replace('8101cc80801dd1fc88db9a8f17edb280d6d5ffffdd7e528690b752fdfb5467a7', digest(legacy_payload))
         prepare.write_text(s)
     bake(manifest)
     (root / 'AirQuickCore/scripts/prepare-nearby-sdk.sh').write_text('''#!/bin/bash
@@ -75,7 +78,6 @@ cp -R "$AQ_NEARBY_SOURCE" "$root/.build/nearby-sdk-product"
     make_patch('peer-recovered.patch', old[3:7])
     make_patch('ble-peripheral-lifecycle.patch', [old[9]])
     make_patch('parallel-ble-discovery.patch', previous_tracker[-2:])
-    make_patch('wait-for-file-wifi.patch', [payload_manager])
     def fake_script(name, paths):
         (app / name).write_text(f"""from pathlib import Path
 import sys
@@ -103,7 +105,11 @@ for name in {paths!r}:
     def install_previous(paths):
         shutil.rmtree(target, ignore_errors=True)
         shutil.copytree(baseline, target)
+        if payload_manager not in paths:
+            (target / payload_manager).write_bytes(legacy_payload)
         for name in paths:
+            if name == payload_manager:
+                continue  # The last app overlay produces the same payload source as Core.
             p = target / name
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text('old overlay ' + name)
@@ -119,9 +125,10 @@ for name in {paths!r}:
         assert (target / manager).read_bytes() == (baseline / manager).read_bytes()
         for path in previous_tracker[-2:]:
             assert (target / path).read_text().endswith('parallel-ble-discovery.patch\n')
-        assert (target / payload_manager).read_text().endswith('wait-for-file-wifi.patch\n')
+        assert (target / payload_manager).read_bytes() == (baseline / payload_manager).read_bytes()
+        assert './' + payload_manager not in state.read_text()
         assert len(state.read_text().splitlines()) == len(current)
-    for paths in (old[:3], old, previous_lan, old + [params], old + [params, wait_discoverer], previous, previous_tracker):
+    for paths in (old[:3], old, previous_lan, old + [params], old + [params, wait_discoverer], previous, previous_tracker, previous_file_wait):
         install_previous(paths)
         edit = target / 'other/file'
         original = edit.read_bytes()
@@ -140,9 +147,12 @@ for name in {paths!r}:
         run()
     # Legacy untracked state, arbitrary subsets, local modifications and symlinks.
     state.unlink()
+    saved_files.unlink()
+    saved_links.unlink()
     shutil.rmtree(target)
     shutil.copytree(baseline, target)
     (target / hotspot).write_bytes(legacy)
+    (target / payload_manager).write_bytes(legacy_payload)
     run()
     verify_current()
     saved = state.read_bytes()
@@ -151,7 +161,7 @@ for name in {paths!r}:
     saved_links.unlink()
     run(False)
     state.write_bytes(saved)
-    for name in current + ['other/file']:
+    for name in current + [payload_manager, 'other/file']:
         p = target / name
         before = p.read_bytes()
         p.write_bytes(before + b' changed')

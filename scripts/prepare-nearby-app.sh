@@ -30,13 +30,14 @@ WAIT_DISCOVERER='./connections/swift/NearbyConnections/Sources/Discoverer.swift'
 PACKAGE='./Package.swift'
 TRACKER='./connections/implementation/mediums/ble/discovered_peripheral_tracker'
 OLD_OVERLAYS=("$HOTSPOT" "$WIFI" "$BWU" "$PEER_CHANNEL" "$PEER_BASE_HEADER" "$PEER_BASE_SOURCE" "$PEER_PCP" "$PEER_GATE" "$L2CAP_BLE" "$L2CAP_BRIDGE" "$L2CAP_MEDIUM_HEADER" "$L2CAP_MEDIUM")
-OVERLAYS=("${OLD_OVERLAYS[@]}" "$NW_PARAMS" "$WAIT_DISCOVERER" "$PACKAGE" "$TRACKER.cc" "$TRACKER.h" "$PAYLOAD_MANAGER")
+OVERLAYS=("${OLD_OVERLAYS[@]}" "$NW_PARAMS" "$WAIT_DISCOVERER" "$PACKAGE" "$TRACKER.cc" "$TRACKER.h")
 LEGACY_HOTSPOT=440c6a388a8a579f9f6218a42439972aee5cc5fff7c06f77e810f9aa8608d601
+LEGACY_PAYLOAD_MANAGER=8101cc80801dd1fc88db9a8f17edb280d6d5ffffdd7e528690b752fdfb5467a7
 XCODE_USER_SCHEME='^\./\.swiftpm/xcode/xcuserdata/[^/]+\.xcuserdatad/xcschemes/xcschememanagement\.plist$'
 MODE="${1:---auto}"
 case "$MODE" in --auto|--offline|--online) ;; *) echo 'Usage: prepare-nearby-app.sh [--auto|--offline|--online]' >&2; exit 2;; esac
 [[ $# -le 1 ]] || { echo 'Too many arguments' >&2; exit 2; }
-[[ "$(shasum -a 256 "$FILES" | awk '{print $1}')" == da49b3896146dedc7c94a3483eed44b0cb185aadef9a4d03a4702ae2cd84f55b ]]
+[[ "$(shasum -a 256 "$FILES" | awk '{print $1}')" == 44eb74aeddfc5722cdaf2b8ccdbaf4abde597d4683acb8901a9654552d845c35 ]]
 [[ "$(shasum -a 256 "$LINKS" | awk '{print $1}')" == 3ead27cda666a395fafcd05f7b070ab3347f092a2a74d7a5e0adc14efc3c34be ]]
 mkdir -p "$OUTPUT"
 LOCK="$OUTPUT/.nearby-app.lock"
@@ -63,16 +64,22 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-printf '%s\n' "${OLD_OVERLAYS[@]}" "${OVERLAYS[@]}" "$BWU_MANAGER" | LC_ALL=C sort -u > "$TMP/overlay.paths"
+printf '%s\n' "${OLD_OVERLAYS[@]}" "${OVERLAYS[@]}" "$BWU_MANAGER" "$PAYLOAD_MANAGER" | LC_ALL=C sort -u > "$TMP/overlay.paths"
 manifest() {
-  local hashes="$1" dest="$2"
-  awk -v a="$HOTSPOT" -v b="$WIFI" -v c="$BWU" -v p="$PEER_PCP" -v m="$BWU_MANAGER" -v n="$NW_PARAMS" -v d="$WAIT_DISCOVERER" -v q="$PACKAGE" -v t="$TRACKER.cc" -v h="$TRACKER.h" -v f="$PAYLOAD_MANAGER" -v added="$PEER_GATE" '
+  local hashes="$1" dest="$2" previous_payload_hash="${3:-}"
+  awk -v a="$HOTSPOT" -v b="$WIFI" -v c="$BWU" -v p="$PEER_PCP" -v m="$BWU_MANAGER" -v n="$NW_PARAMS" -v d="$WAIT_DISCOVERER" -v q="$PACKAGE" -v t="$TRACKER.cc" -v h="$TRACKER.h" -v f="$PAYLOAD_MANAGER" -v old_payload="$previous_payload_hash" -v added="$PEER_GATE" '
     FILENAME==ARGV[1] { if (allowed[$0]++) bad=1; total++; next }
     FILENAME==ARGV[2] {
       if (length($1)!=64 || $1 ~ /[^0-9a-f]/ || NF!=2 || !($2 in allowed) || seen[$2]++) bad=1
       hash[$2]=$1; count++; next
     }
-    { path=substr($0,67); if (path==added) bad=1; if (path in hash) { print hash[path] "  " path; found[path]++ } else print }
+    {
+      path=substr($0,67)
+      if (path==added) bad=1
+      if (path in hash) { print hash[path] "  " path; found[path]++ }
+      else if (path==f && old_payload!="") print old_payload "  " path
+      else print
+    }
     END {
       if (f in hash) {
         if (count!=18 || !(t in hash) || !(h in hash)) exit 1
@@ -110,7 +117,11 @@ if [[ -e "$TARGET" || -L "$TARGET" ]]; then
     awk -v a="$WIFI" -v b="$BWU" 'substr($0,67)==a || substr($0,67)==b {print}' "$FILES" >> "$TMP/previous.sha256"
   fi
   if ! { manifest "$TMP/previous.sha256" "$TMP/previous.manifest" && verify_tree "$TARGET" "$TMP/previous.manifest" 2> "$TMP/verify.err"; }; then
-    if [[ -f "$SAVED_FILES" && -f "$SAVED_LINKS" ]] && verify_tree "$TARGET" "$SAVED_FILES" "$SAVED_LINKS" 2> "$TMP/verify-stamp.err"; then
+    # Older caches may have been created before the full manifest was saved.
+    if { [[ -f "$SAVED_FILES" && -f "$SAVED_LINKS" ]] &&
+         verify_tree "$TARGET" "$SAVED_FILES" "$SAVED_LINKS" 2> "$TMP/verify-stamp.err"; } ||
+       { manifest "$TMP/previous.sha256" "$TMP/previous.manifest" "$LEGACY_PAYLOAD_MANAGER" &&
+         verify_tree "$TARGET" "$TMP/previous.manifest" 2> "$TMP/verify-legacy.err"; }; then
       STALE=1
       printf 'Pinned Nearby app source changed; rebuilding: %s\n' "$TARGET"
     else
@@ -133,7 +144,6 @@ cp "$APP/GNCHotspotMedium.m" "$TREE/$HOTSPOT"
 (cd "$TREE" && patch -s -p1 < "$APP/peer-recovered.patch")
 (cd "$TREE" && patch -s -p1 < "$APP/ble-peripheral-lifecycle.patch")
 (cd "$TREE" && patch -s -p1 < "$APP/parallel-ble-discovery.patch")
-(cd "$TREE" && patch -s -F 0 -p1 < "$APP/wait-for-file-wifi.patch")
 cp "$APP/aq_ble_peer_ready_gate.h" "$TREE/$PEER_GATE"
 python3 "$APP/redact-hotspot.py" "$TREE"
 python3 "$APP/patch-ble-discovery.py" "$TREE"
