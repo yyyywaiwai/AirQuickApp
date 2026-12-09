@@ -1,3 +1,5 @@
+"invalid_text" = "文本不能为空，且 UTF-8 编码后不得超过 4 MiB。";
+"share_text_separately" = "请每次只分享一段文本，并与文件分开发送。";
 "file_read_failed" = "未能读取文件。";
 "file_count_limit" = "请选择 1–1,024 个文件。";
 "file_size_limit" = "仅可选择单个文件（不能选择文件夹），总大小不超过 4 GB。";

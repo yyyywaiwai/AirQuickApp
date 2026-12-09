@@ -1,3 +1,5 @@
+"invalid_text" = "Tekst nie może być pusty ani przekraczać 4 MiB w kodowaniu UTF-8.";
+"share_text_separately" = "Udostępniaj po jednym fragmencie tekstu, oddzielnie od plików.";
 "file_read_failed" = "Nie udało się odczytać plików";
 "file_count_limit" = "Wybierz od 1 do 1024 plików.";
 "file_size_limit" = "Wybierz pojedyncze pliki (bez folderów), łącznie do 4 GB.";

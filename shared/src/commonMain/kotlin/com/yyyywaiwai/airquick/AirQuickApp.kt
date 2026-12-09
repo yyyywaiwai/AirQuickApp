@@ -61,6 +61,7 @@ private val LightColors = lightColorScheme(
     onSurfaceVariant = Color(0xFF5F5C70), surfaceContainer = Color(0xFFEDEBF1),
     surfaceContainerHigh = Color(0xFFE6E3EB), outlineVariant = Color(0xFFC7C5CF),
     error = Color(0xFFD85140), onError = Color.White,
+    errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
 )
 private val DarkColors = darkColorScheme(
     primary = Color(0xFFC1C1FF), onPrimary = Color(0xFF292B5C),
@@ -71,6 +72,7 @@ private val DarkColors = darkColorScheme(
     onSurfaceVariant = Color(0xFFC8C5D4), surfaceContainer = Color(0xFF222229),
     surfaceContainerHigh = Color(0xFF2D2C35), outlineVariant = Color(0xFF474653),
     error = Color(0xFFFFB4AB), onError = Color(0xFF690005),
+    errorContainer = Color(0xFF93000A), onErrorContainer = Color(0xFFFFDAD6),
 )
 
 @Composable
@@ -439,6 +441,21 @@ internal fun hasDownloadableFiles(transfer: Transfer): Boolean =
 @Composable
 private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
     var expanded by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf<String?>(null) }
+    draft?.let { text ->
+        val valid = remember(text) { isValidShareText(text) }
+        AlertDialog(
+            onDismissRequest = { draft = null },
+            title = { Text(stringResource(Res.string.enter_text)) },
+            text = {
+                OutlinedTextField(value = text, onValueChange = { draft = it }, minLines = 3, maxLines = 6,
+                    label = { Text(stringResource(Res.string.shared_text)) }, isError = text.isNotEmpty() && !valid,
+                    supportingText = if (text.isEmpty() || valid) null else ({ Text(stringResource(Res.string.invalid_text)) }))
+            },
+            confirmButton = { TextButton(enabled = valid, onClick = { bridge.selectText(text); draft = null }) { Text(stringResource(Res.string.ok)) } },
+            dismissButton = { TextButton(onClick = { draft = null }) { Text(stringResource(Res.string.cancel)) } },
+        )
+    }
     Spacer(Modifier.height(20.dp))
     Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().animateContentSize(aqSpatial())) {
         Column(Modifier.padding(16.dp)) {
@@ -446,23 +463,28 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
                 Crossfade(targetState = bridge.selectionThumbnail.isNotEmpty(), animationSpec = aqEffects(), label = "thumbnail") { hasThumbnail ->
                     if (hasThumbnail) MediaPreview(bridge.selectionThumbnail)
                     else Box(Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainer, CircleShape), contentAlignment = Alignment.Center) {
-                        if (shareMode && bridge.sharePreparing && bridge.selection.isEmpty()) {
+                        if (shareMode && bridge.sharePreparing && !bridge.hasSelection) {
                             CircularProgressIndicator(Modifier.size(20.dp), color = MaterialTheme.colorScheme.primary, strokeWidth = 2.dp, strokeCap = StrokeCap.Round)
                         } else {
-                            QIcon(if (bridge.selection.isEmpty()) "file" else "check", null)
+                            QIcon(if (bridge.hasSelection) "check" else "file", null)
                         }
                     }
                 }
                 Column(Modifier.weight(1f)) {
-                    Text(if (bridge.selection.isEmpty()) stringResource(Res.string.files_to_share) else stringResource(Res.string.selected_files), fontSize = 20.sp)
+                    Text(stringResource(when {
+                        bridge.selectedText.isNotEmpty() -> Res.string.shared_text
+                        bridge.selection.isNotEmpty() -> Res.string.selected_files
+                        else -> Res.string.content_to_share
+                    }), fontSize = 20.sp)
                     Text(
                         when {
+                            bridge.selectedText.isNotEmpty() -> bridge.selectedText.let { if (it.length > 200) it.take(200) + "…" else it }
                             bridge.selection.isNotEmpty() -> pluralStringResource(Res.plurals.file_count, bridge.selection.size, bridge.selection.size)
-                            shareMode && bridge.sharePreparing -> stringResource(Res.string.preparing_files)
-                            shareMode -> stringResource(Res.string.share_no_files)
-                            else -> stringResource(Res.string.choose_files_to_send)
+                            shareMode && bridge.sharePreparing -> stringResource(Res.string.preparing_content)
+                            shareMode -> stringResource(Res.string.share_no_content)
+                            else -> stringResource(Res.string.choose_content_to_send)
                         },
-                        fontSize = 16.sp,
+                        fontSize = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
@@ -480,7 +502,12 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
             }
             if (!shareMode) {
                 Spacer(Modifier.height(20.dp))
-                Crossfade(targetState = bridge.selection.isEmpty(), modifier = Modifier.fillMaxWidth(), animationSpec = aqEffects(), label = "actions") { noSelection ->
+                if (bridge.selection.isEmpty()) {
+                    TextButton(onClick = { draft = bridge.selectedText }, modifier = Modifier.align(Alignment.End)) {
+                        Text(stringResource(if (bridge.hasSelection) Res.string.edit_text else Res.string.enter_text))
+                    }
+                }
+                Crossfade(targetState = !bridge.hasSelection, modifier = Modifier.fillMaxWidth(), animationSpec = aqEffects(), label = "actions") { noSelection ->
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
                         if (noSelection) {
                             Button(onClick = { bridge.command("selectPhotos") }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { QIcon("photo", null, 18, MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(2.dp)); Text(stringResource(Res.string.select_photos)) }
@@ -518,7 +545,7 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
                                     val available = bridge.devices.any { it.id == peer.id }
                                     AnimatedVisibility(visible = entered, modifier = Modifier.weight(1f), enter = aqFadeScaleIn(), exit = ExitTransition.None) {
                                         Column(Modifier.clip(RoundedCornerShape(24.dp))
-                                            .clickable(enabled = available && !busy && bridge.selection.isNotEmpty(), onClickLabel = if (transfer == null) stringResource(Res.string.send) else stringResource(Res.string.send_again)) { bridge.send(peer) }
+                                            .clickable(enabled = available && !busy && bridge.hasSelection, onClickLabel = if (transfer == null) stringResource(Res.string.send) else stringResource(Res.string.send_again)) { bridge.send(peer) }
                                             .padding(vertical = 16.dp, horizontal = 4.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                             Box(Modifier.size(60.dp), contentAlignment = Alignment.Center) {
                                                 if (transfer?.terminal != true) {
@@ -545,7 +572,19 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
                 }
             }
             if (shareMode && (peers.isEmpty() || outgoing?.state == "failed")) {
-                Text(stringResource(Res.string.help_lim_2), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                // Make the limitation stand out with a clearly colored caution background
+                // and a high-contrast foreground in both themes, plus a decorative warning
+                // icon (label = null keeps it out of the screen reader, so the heading is
+                // announced once) instead of relying on color alone.
+                Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.errorContainer, modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            QIcon("warning", null, 20, MaterialTheme.colorScheme.onErrorContainer)
+                            Text(stringResource(Res.string.help_lim_2_title), color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                        Text(stringResource(Res.string.help_lim_2), color = MaterialTheme.colorScheme.onErrorContainer, fontSize = 13.sp)
+                    }
+                }
             }
             // Keep consent and cancellation reachable even after the peer leaves discovery.
             var lastOutgoing by remember { mutableStateOf<Transfer?>(null) }
@@ -973,6 +1012,7 @@ internal fun QIcon(kind: String, label: String?, size: Int = 24, color: Color = 
         "up" -> Res.drawable.qs_expand_less
         "down" -> Res.drawable.qs_expand_more
         "close" -> Res.drawable.qs_close
+        "warning" -> Res.drawable.qs_warning
         else -> error("Unknown icon: $kind")
     }
     Icon(painterResource(resource), label, modifier.size(size.dp), tint = color)
@@ -980,6 +1020,7 @@ internal fun QIcon(kind: String, label: String?, size: Int = 24, color: Color = 
 
 @Composable
 fun errorMessage(code: String): String = when (code) {
+    "invalid_text" -> stringResource(Res.string.invalid_text)
     "background_expired" -> stringResource(Res.string.error_background_expired)
     "permission_denied" -> stringResource(Res.string.error_permission)
     "invalid_files", "invalid_urls", "invalid_file" -> stringResource(Res.string.error_files)

@@ -99,9 +99,15 @@ rejects { _ = try load([provider(image, type: .heic), failing]).get() }
 check(batches().count == loadedBatches)
 print("Photos provider tests passed: ordered image/video representations, filenames, errors, rollback")
 
-func loadShared(_ providers: [NSItemProvider]) -> Result<[[String: Any]], Error> {
-    var result: Result<[[String: Any]], Error>?
-    AirQuickSelection.loadSharedItems(providers, documents: documents) { value in
+func item(_ providers: [NSItemProvider] = [], body: String? = nil) -> NSExtensionItem {
+    let item = NSExtensionItem()
+    item.attachments = providers
+    item.attributedContentText = body.map(NSAttributedString.init(string:))
+    return item
+}
+func loadShared(_ items: [NSExtensionItem]) -> Result<AirQuickSelection.SharedContent, Error> {
+    var result: Result<AirQuickSelection.SharedContent, Error>?
+    AirQuickSelection.loadSharedItems(items, documents: documents) { value in
         DispatchQueue.main.async { result = value }
     }
     let deadline = Date().addingTimeInterval(10)
@@ -114,23 +120,44 @@ let pdfFile = try file("Report.pdf", contents: "%PDF-1.4")
 let textFileProvider = NSItemProvider(contentsOf: textFile)!
 let pdfFileProvider = NSItemProvider(contentsOf: pdfFile)!
 let webURLProvider = NSItemProvider(object: URL(string: "https://example.com")! as NSURL)
-let plainTextProvider = NSItemProvider(object: "plain shared note" as NSString)
+let body = "  共有📝\n\"text\"  "
+let plainTextProvider = NSItemProvider(object: body as NSString)
 let dataOnlyProvider = NSItemProvider()
 dataOnlyProvider.suggestedName = "archive.bin"
 dataOnlyProvider.registerDataRepresentation(forTypeIdentifier: UTType.data.identifier, visibility: .all) { reply in
     reply(Data("binary".utf8), nil)
     return nil
 }
-let filtered = AirQuickSelection.filterSupportedAttachments([webURLProvider, plainTextProvider, textFileProvider, pdfFileProvider, provider(image, type: .heic, name: "Snapshot"), dataOnlyProvider])
-check(filtered.count == 4)
-let sharedLoaded = try loadShared(filtered).get()
+let genericTextProvider = NSItemProvider(item: body as NSString, typeIdentifier: UTType.text.identifier)
+let utf16Provider = NSItemProvider()
+utf16Provider.registerDataRepresentation(forTypeIdentifier: UTType.utf16ExternalPlainText.identifier, visibility: .all) { reply in
+    reply(body.data(using: .utf16), nil)
+    return nil
+}
+for input in [item([plainTextProvider], body: "duplicate"), item([genericTextProvider]), item([utf16Provider]), item(body: body)] {
+    guard case .text(let loaded) = try loadShared([input]).get() else { preconditionFailure("expected text") }
+    check(loaded == body)
+}
+guard case .files(let namedText) = try loadShared([item([provider(textFile, type: .plainText, name: "Notes.txt")])]).get() else {
+    preconditionFailure("a named text file should remain a file")
+}
+check(namedText.first?["name"] as? String == "Notes.txt")
+let beforeTextErrors = batches()
+for inputs in [[item([plainTextProvider, pdfFileProvider])], [item([plainTextProvider]), item(body: body)],
+               [item(body: "")], [item(body: String(repeating: "文", count: AirQuickCommand.maxTextBytes / 3 + 1))],
+               [item([webURLProvider], body: "link caption")]] {
+    rejects { _ = try loadShared(inputs).get() }
+}
+check(batches() == beforeTextErrors)
+let attachments = [webURLProvider, textFileProvider, pdfFileProvider, provider(image, type: .heic, name: "Snapshot"), dataOnlyProvider]
+guard case .files(let sharedLoaded) = try loadShared([item(attachments, body: "file caption")]).get() else { preconditionFailure("expected files") }
 check(sharedLoaded.map { $0["name"] as! String } == ["Meeting Notes.txt", "Report.pdf", "Snapshot.heic", "archive.bin"])
 check((try? Data(contentsOf: URL(string: sharedLoaded[0]["url"] as! String)!)) == Data("agenda".utf8))
 check((try? Data(contentsOf: URL(string: sharedLoaded[1]["url"] as! String)!)) == Data("%PDF-1.4".utf8))
 check((try? Data(contentsOf: URL(string: sharedLoaded[3]["url"] as! String)!)) == Data("binary".utf8))
 let sharedBatches = batches().count
-rejects { _ = try loadShared([pdfFileProvider, webURLProvider]).get() }
+rejects { _ = try loadShared([item([pdfFileProvider, failing])]).get() }
 check(batches().count == sharedBatches)
 AirQuickSelection.cleanupOutgoing(documents: documents)
 check(batches().isEmpty)
-print("Share extension provider tests passed: file URLs, data representations, attachment filtering, cleanup")
+print("Share extension provider tests passed: text, file URLs, encodings, mixed selections, size limits, cleanup")

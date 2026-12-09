@@ -1,3 +1,5 @@
+"invalid_text" = "Enter 1 byte to 4 MiB of text (UTF-8).";
+"share_text_separately" = "Share one text selection at a time, separately from files.";
 "file_read_failed" = "Could not read files";
 "file_count_limit" = "Select between 1 and 1,024 files.";
 "file_size_limit" = "Select individual files (no folders), up to 4 GB in total.";

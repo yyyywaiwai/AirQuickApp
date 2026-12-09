@@ -2,7 +2,7 @@
 
 English | [日本語](README.ja.md)
 
-![AirQuickApp](app-store/previews/header-expressive.png)
+![AirQuickApp](docs/images/header-expressive.png)
 
 AirQuickApp is a Quick Share compatible app for non-jailbroken iPhone and iPad: send and receive files, photos and videos with Android devices running Quick Share. The UI is Compose Multiplatform + Material 3 Expressive; transport, file handling and sounds are Swift, sharing the transport core with the [AirQuick](https://github.com/yyyywaiwai/AirQuickTweak) jailbreak tweak.
 
@@ -20,7 +20,7 @@ This is not an official Google app. Google account integration and QR code shari
 
 ## Screenshots
 
-<img src="app-store/previews/en-US.jpg" alt="Sending, receiving and managing downloads in AirQuickApp on iPhone and iPad" width="660">
+<img src="docs/images/en-US.jpg" alt="Sending, receiving and managing downloads in AirQuickApp on iPhone and iPad" width="660">
 
 ## How it works
 
@@ -162,7 +162,7 @@ When you accept, the app creates a new folder for that transfer under `Documents
 
 1. Turn on Bluetooth and Wi-Fi on both devices, and allow the app to use Bluetooth and the local network.
 2. On the receiving device, open **Receive**. For Android Quick Share, make the device discoverable to others.
-3. On the sending device, open **Send** → **Select files** or **Select photos and videos**, pick the items, then pick the destination device.
+3. On the sending device, open **Send** → **Select files** or **Select photos and videos**, pick the items, then pick the destination device. For text, choose **Enter text**, type or paste it, tap **OK**, then pick the device.
 4. If iOS asks to join the Android device's transfer network, allow it as needed. This OS prompt is separate from accepting the received files.
 5. On the receiver, compare the confirmation codes shown on both devices and tap **Accept**. Received files open from Photos, the app's **Downloads**, or the Files app, depending on the destination.
 
@@ -170,7 +170,7 @@ On first launch the app shows a one-page introduction: how it works, how to conn
 
 ### Sending from other apps
 
-The share extension appears in the iOS share sheet for files, images and videos (up to 1,024 items), so you can send from other apps without opening AirQuickApp first.
+Select text in another app and choose **Share → AirQuickApp** to send it as Quick Share text, not as a file. Send one text selection (up to 4 MiB in UTF-8) at a time, separately from files. Sharing files, images and videos still supports up to 1,024 items.
 
 The share extension cannot use the Android transfer Wi-Fi, so sending from the share sheet works only when both devices can communicate over the same LAN. When they cannot, for example without a shared network or on a network with client isolation, open AirQuickApp and send from there. [Which path is used](#which-path-is-used) explains why.
 

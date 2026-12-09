@@ -1,3 +1,5 @@
+"invalid_text" = "テキストは空欄にせず、UTF-8 で 4 MiB 以内にしてください。";
+"share_text_separately" = "テキストは1件ずつ、ファイルとは別に共有してください。";
 "file_read_failed" = "ファイルを読み込めませんでした。";
 "file_count_limit" = "1〜1,024 個のファイルを選択してください。";
 "file_size_limit" = "フォルダは選択できません。ファイルは合計 4 GB まで選択できます。";

@@ -124,41 +124,38 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
 
     private func loadSharedAttachments() {
         let items = extensionContext?.inputItems.compactMap { $0 as? NSExtensionItem } ?? []
-        let providers = items.compactMap(\.attachments).flatMap { $0 }
-        let supported = AirQuickSelection.filterSupportedAttachments(providers)
-        guard !supported.isEmpty else { return }
-
         emitBridgeEvent(["type": "sharePreparation", "preparing": true])
-        AirQuickSelection.loadSharedItems(supported) { [weak self] result in
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                let serialized = result.flatMap { files in Result { () -> String in
-                    let data = try JSONSerialization.data(withJSONObject: ["type": "selection", "files": files])
-                    return String(decoding: data, as: UTF8.self)
-                } }
-                DispatchQueue.main.async {
-                    guard let self, !self.tornDown else {
-                        AirQuickSelection.cleanupOutgoing()
-                        return
-                    }
-                    switch serialized {
-                    case .success(let json):
-                        self.bridge.update(json: json)
-                        let urls = self.bridge.selection.compactMap { URL(string: $0.url) }
-                        AirQuickThumbnails.load(urls) { [weak self] thumbnail in
-                            guard let self, !self.tornDown, !thumbnail.isEmpty else { return }
-                            self.emitBridgeEvent([
-                                "type": "selectionThumbnail",
-                                "urls": urls.map(\.absoluteString),
-                                "thumbnail": thumbnail,
-                            ])
+        AirQuickSelection.loadSharedItems(items) { [weak self] result in
+            DispatchQueue.global(qos: .userInitiated).async {
+                do {
+                    switch try result.get() {
+                    case .text(let text):
+                        DispatchQueue.main.async {
+                            guard let self, !self.tornDown else { return }
+                            self.bridge.selectText(text: text)
                         }
-                    case .failure(let error):
+                    case .files(let files):
+                        let data = try JSONSerialization.data(withJSONObject: ["type": "selection", "files": files])
+                        let json = String(decoding: data, as: UTF8.self)
+                        DispatchQueue.main.async {
+                            guard let self, !self.tornDown else { AirQuickSelection.cleanupOutgoing(); return }
+                            self.bridge.update(json: json)
+                            let urls = self.bridge.selection.compactMap { URL(string: $0.url) }
+                            AirQuickThumbnails.load(urls) { [weak self] thumbnail in
+                                guard let self, !self.tornDown, !thumbnail.isEmpty else { return }
+                                self.emitBridgeEvent([
+                                    "type": "selectionThumbnail",
+                                    "urls": urls.map(\.absoluteString),
+                                    "thumbnail": thumbnail,
+                                ])
+                            }
+                        }
+                    }
+                } catch {
+                    DispatchQueue.main.async {
+                        guard let self, !self.tornDown else { return }
                         self.emitBridgeEvent(["type": "sharePreparation", "preparing": false])
-                        self.emitBridgeEvent([
-                            "type": "error",
-                            "code": "invalid_files",
-                            "message": error.localizedDescription,
-                        ])
+                        self.emitBridgeEvent(["type": "error", "code": "invalid_files", "message": error.localizedDescription])
                     }
                 }
             }

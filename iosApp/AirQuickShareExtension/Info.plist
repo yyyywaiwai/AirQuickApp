@@ -22,6 +22,7 @@
       <key>NSExtensionActivationRule</key>
       <dict>
         <key>NSExtensionActivationDictionaryVersion</key><integer>2</integer>
+        <key>NSExtensionActivationSupportsText</key><true/>
         <key>NSExtensionActivationSupportsFileWithMaxCount</key><integer>1024</integer>
         <key>NSExtensionActivationSupportsImageWithMaxCount</key><integer>1024</integer>
         <key>NSExtensionActivationSupportsMovieWithMaxCount</key><integer>1024</integer>

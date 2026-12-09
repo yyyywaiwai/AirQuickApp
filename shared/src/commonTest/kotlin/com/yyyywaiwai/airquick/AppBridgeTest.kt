@@ -226,6 +226,44 @@ class AppBridgeTest {
         assertEquals("file:///sandbox/sample.txt", command["urls"]?.jsonArray?.single()?.jsonPrimitive?.content)
     }
 
+    @Test fun textReplacesFilesAndSendsTheOriginalBodyOnly() {
+        val bridge = AppBridge()
+        val commands = mutableListOf<String>()
+        bridge.onCommand = { commands += it }
+        val file = """{"type":"selection","files":[{"name":"note.txt","url":"file:///note.txt"}],"thumbnail":"old"}"""
+        bridge.update(file)
+        bridge.update("""{"type":"sharePreparation","preparing":true}""")
+        val body = "  共有📝\n\"text\"  "
+        bridge.selectText(body)
+        bridge.update("""{"type":"selectionThumbnail","urls":["file:///note.txt"],"thumbnail":"late"}""")
+        assertTrue(bridge.hasSelection)
+        assertFalse(bridge.sharePreparing)
+        assertTrue(bridge.selection.isEmpty() && bridge.selectionThumbnail.isEmpty())
+        bridge.send(Peer("peer", "Android"))
+        bridge.send(Peer("peer", "Android"))
+        val command = Json.parseToJsonElement(commands.single()).jsonObject
+        assertEquals(body, command["text"]?.jsonPrimitive?.content)
+        assertNull(command["urls"])
+        bridge.clearSelection()
+        assertFalse(bridge.hasSelection)
+        bridge.selectText(body)
+        bridge.update(file)
+        assertEquals("", bridge.selectedText)
+        assertTrue(bridge.selection.isNotEmpty())
+    }
+
+    @Test fun textLimitCountsUtf8Bytes() {
+        val bridge = AppBridge()
+        val limit = 4 * 1024 * 1024
+        val exact = "📝".repeat(limit / 4)
+        assertTrue(isValidShareText(exact))
+        for (invalid in listOf("", exact + "a")) {
+            bridge.selectText(invalid)
+            assertEquals(AppError("invalid_text"), bridge.error)
+            assertFalse(bridge.hasSelection)
+        }
+    }
+
     @Test fun outgoingPeerSnapshotSurvivesPartialEventsAndDiscoveryLoss() {
         val bridge = AppBridge()
         bridge.update("""{"type":"selection","files":[{"name":"sample.txt","url":"file:///sample.txt","size":42}]}""")

@@ -6,7 +6,12 @@ check(AirQuickCommand.decode(#"{"action":"deleteDownload","url":"file:///tmp/a.t
 check(AirQuickCommand.decode(#"{"action":"deleteAllDownloads"}"#)?.action == "deleteAllDownloads")
 check(AirQuickCommand.decode(#"{"action":"respond","accept":"true"}"#) == nil)
 check(AirQuickCommand.decode("not json") == nil)
-check(AirQuickCommand.decode(String(repeating: "a", count: 5 * 1024 * 1024 + 1)) == nil)
+let escaped = String(repeating: "\u{0001}", count: AirQuickCommand.maxTextBytes)
+let escapedData = try JSONSerialization.data(withJSONObject: ["action": "send", "id": "edge", "deviceId": "peer", "text": escaped])
+check(AirQuickCommand.decode(String(decoding: escapedData, as: UTF8.self))?.text == escaped)
+check(AirQuickCommand.validText(escaped))
+check(!AirQuickCommand.validText(escaped + "a") && !AirQuickCommand.validText(""))
+
 check(AirQuickCommand.validID("peer-1"))
 check(!AirQuickCommand.validID(""))
 check(!AirQuickCommand.validID("a\nb"))

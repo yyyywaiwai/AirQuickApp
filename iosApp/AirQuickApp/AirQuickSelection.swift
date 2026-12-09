@@ -80,21 +80,56 @@ final class AirQuickSelection {
         try? FileManager.default.removeItem(at: root.appendingPathComponent("Outgoing", isDirectory: true))
     }
 
-    static func filterSupportedAttachments(_ providers: [NSItemProvider]) -> [NSItemProvider] {
-        providers.filter { isSupportedShareAttachment($0) }
-    }
-
-    private static func isSupportedShareAttachment(_ provider: NSItemProvider) -> Bool {
-        provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
-            || preferredFileRepresentationType(for: provider, includeText: false) != nil
+    enum SharedContent {
+        case files([[String: Any]])
+        case text(String)
     }
 
     static func loadPhotos(_ providers: [NSItemProvider], documents: URL? = nil, completion: @escaping (Result<[[String: Any]], Error>) -> Void) {
         loadProviders(providers, documents: documents, sharedItems: false, completion: completion)
     }
 
-    static func loadSharedItems(_ providers: [NSItemProvider], documents: URL? = nil, completion: @escaping (Result<[[String: Any]], Error>) -> Void) {
-        loadProviders(providers, documents: documents, sharedItems: true, completion: completion)
+    static func loadSharedItems(_ items: [NSExtensionItem], documents: URL? = nil, completion: @escaping (Result<SharedContent, Error>) -> Void) {
+        var files: [NSItemProvider] = []
+        var texts: [(NSItemProvider, String)] = []
+        for item in items {
+            var providers = item.attachments ?? []
+            if providers.isEmpty, let body = item.attributedContentText?.string {
+                providers = [NSItemProvider(object: body as NSString)]
+            }
+            for provider in providers {
+                let fileType = preferredFileRepresentationType(for: provider, includeText: false)
+                if provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier) {
+                    files.append(provider)
+                } else if let type = provider.registeredTypeIdentifiers.first(where: {
+                    $0 == UTType.text.identifier || UTType($0)?.conforms(to: .plainText) == true
+                }), fileType == nil || fileType == UTType.data.identifier {
+                    texts.append((provider, type))
+                } else if fileType != nil {
+                    files.append(provider)
+                }
+            }
+        }
+        if let (provider, type) = texts.first {
+            guard files.isEmpty, texts.count == 1 else { completion(.failure(invalid("share_text_separately"))); return }
+            // Older hosts vend NSString items for public.text; newer ones vend encoded bytes.
+            provider.loadItem(forTypeIdentifier: type, options: nil) { value, error in
+                let text: String?
+                if let bytes = value as? Data {
+                    guard bytes.count <= 2 * AirQuickCommand.maxTextBytes + 2 else { completion(.failure(invalid("invalid_text"))); return }
+                    let encodingType = type == UTType.text.identifier ? UTType.plainText.identifier : type
+                    text = try? NSString.object(withItemProviderData: bytes, typeIdentifier: encodingType) as String
+                } else {
+                    text = value as? String
+                }
+                guard let text else { completion(.failure(error ?? invalid("file_read_failed"))); return }
+                guard AirQuickCommand.validText(text) else { completion(.failure(invalid("invalid_text"))); return }
+                completion(.success(.text(text)))
+            }
+        } else {
+            guard !files.isEmpty else { completion(.failure(invalid("file_read_failed"))); return }
+            loadProviders(files, documents: documents, sharedItems: true) { completion($0.map(SharedContent.files)) }
+        }
     }
 
     private static func loadProviders(_ providers: [NSItemProvider], documents: URL?, sharedItems: Bool,
@@ -180,8 +215,12 @@ final class AirQuickSelection {
         return provider.registeredTypeIdentifiers.first { identifier in
             guard let type = UTType(identifier) else { return false }
             if type.conforms(to: .url) || type == .fileURL { return false }
-            if !includeText && type.conforms(to: .text) { return false }
-            return includeText ? (type.conforms(to: .data) || type.conforms(to: .text)) : type.conforms(to: .data)
+            if type.conforms(to: .text) {
+                // A provider can vend a named .txt document without exposing its file URL.
+                let ext = (provider.suggestedName as NSString?)?.pathExtension ?? ""
+                return includeText || UTType(filenameExtension: ext)?.conforms(to: .text) == true
+            }
+            return type.conforms(to: .data)
         }
     }
 }

@@ -12,6 +12,7 @@ import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
@@ -63,6 +64,35 @@ class UiFixtureTest {
                 tap("写真・動画を選択")
                 assertTrue(commands.last().contains("selectPhotos"))
             }
+        } finally { scene.close() }
+    }
+
+    @Test
+    fun enterTextAndSendWithoutSelectingAFile() {
+        val bridge = AppBridge()
+        val commands = mutableListOf<String>()
+        bridge.onCommand = { commands += it }
+        bridge.update("""{"type":"devices","devices":[{"id":"peer","name":"Pixel"}]}""")
+        val scene = ImageComposeScene(390, 844, density = Density(1f)) { AirQuickApp(bridge) }
+        try {
+            var frame = 0L
+            fun render() { repeat(4) { frame += 1_000_000_000L; scene.render(frame) } }
+            fun nodes() = scene.semanticsOwners.flatMap { it.rootSemanticsNode.nodes() }
+            fun click(label: String) {
+                val action = nodes().firstNotNullOf { node -> node.config.getOrNull(SemanticsActions.OnClick)?.action?.takeIf { label in node.labels() } }
+                assertTrue(action())
+                render()
+            }
+            render()
+            click("送信")
+            click("テキストを入力")
+            val editor = nodes().firstNotNullOf { it.config.getOrNull(SemanticsActions.SetText)?.action }
+            assertTrue(editor(AnnotatedString("メモ📝")))
+            render()
+            click("OK")
+            assertTrue(nodes().any { "メモ📝" in it.labels() })
+            click("Pixel")
+            assertTrue(commands.last().contains("\"text\":\"メモ📝\""))
         } finally { scene.close() }
     }
 
@@ -363,9 +393,9 @@ class UiFixtureTest {
         val originalLocale = Locale.getDefault()
         try {
             val cases = mapOf(
-                "ja" to Triple("閉じる", "ファイルを準備しています…", "選択中のファイル"),
-                "en" to Triple("Close", "Preparing files…", "Selected files"),
-                "zh-Hans" to Triple("关闭", "正在准备文件…", "已选文件"),
+                "ja" to Triple("閉じる", "準備しています…", "選択中のファイル"),
+                "en" to Triple("Close", "Preparing…", "Selected files"),
+                "zh-Hans" to Triple("关闭", "正在准备…", "已选文件"),
             )
             for ((tag, expected) in cases) {
                 Locale.setDefault(Locale.forLanguageTag(tag))
@@ -405,7 +435,15 @@ class UiFixtureTest {
                     assertTrue(nodes().none { it.labels().any { label -> label in setOf("Clear selection", "選択を解除", "取消选择") } })
 
                     tap(nodes().first { "Pixel 9" in it.labels() })
-                    assertTrue(commands.any { it.contains("\"send\"") && it.contains("\"peer-1\"") })
+                    assertTrue(commands.last().contains("file:///SharedReport.pdf"))
+                    val fileTransfer = bridge.transfers.single()
+                    bridge.update("""{"type":"transfer","id":"${fileTransfer.id}","state":"finished"}""")
+
+                    bridge.selectText("📝 share fixture")
+                    render()
+                    assertTrue(nodes().any { "📝 share fixture" in it.labels() })
+                    tap(nodes().first { "Pixel 9" in it.labels() })
+                    assertTrue(commands.any { it.contains("\"text\":\"📝 share fixture\"") && it.contains("\"peer-1\"") })
 
                     tap(nodes().first { closeLabel in it.labels() })
                     assertEquals(1, closed)

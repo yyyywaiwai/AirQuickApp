@@ -12,8 +12,15 @@ struct AirQuickCommand: Decodable {
     let deviceName: String?
     let mediaSaveDestination: String?
 
+    static let maxTextBytes = 4 * 1024 * 1024
+
+    static func validText(_ text: String) -> Bool {
+        !text.isEmpty && text.utf8.count <= maxTextBytes
+    }
+
     static func decode(_ json: String) -> AirQuickCommand? {
-        guard json.utf8.count <= 5 * 1024 * 1024, let data = json.data(using: .utf8) else { return nil }
+        // A single UTF-8 control byte can take six bytes in the JSON envelope (\u0000).
+        guard json.utf8.count <= 6 * maxTextBytes + 2048, let data = json.data(using: .utf8) else { return nil }
         return try? JSONDecoder().decode(Self.self, from: data)
     }
 

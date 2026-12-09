@@ -2,7 +2,7 @@
 
 [English](README.md) | 日本語
 
-![AirQuickApp](app-store/previews/header-expressive.png)
+![AirQuickApp](docs/images/header-expressive.png)
 
 AirQuickApp は、未脱獄の iPhone / iPad 向け Quick Share 互換アプリです。Android の Quick Share とファイルや写真・動画を送受信できます。画面は Compose Multiplatform + Material 3 Expressive、通信・ファイル操作・効果音は Swift で実装し、脱獄 tweak の [AirQuick](https://github.com/yyyywaiwai/AirQuickTweak) と同じ通信コアを使っています。
 
@@ -20,7 +20,7 @@ AirQuickApp は、未脱獄の iPhone / iPad 向け Quick Share 互換アプリ�
 
 ## スクリーンショット
 
-<img src="app-store/previews/ja.jpg" alt="iPhone と iPad での AirQuickApp の送信・受信・ダウンロード一覧画面" width="660">
+<img src="docs/images/ja.jpg" alt="iPhone と iPad での AirQuickApp の送信・受信・ダウンロード一覧画面" width="660">
 
 ## 仕組み
 
@@ -162,7 +162,7 @@ flowchart TD
 
 1. 両方の端末で Bluetooth と Wi-Fi をオンにし、このアプリの Bluetooth とローカルネットワークへのアクセスを許可します。
 2. 受信する端末で「受信」を開きます。Android の Quick Share を使う場合は、相手から見つけられるようにします。
-3. 送信する端末で「送信」→「ファイルを選択」または「写真・動画を選択」を開き、送信する項目を選んでから送信先を選びます。
+3. 送信する端末で「送信」→「ファイルを選択」または「写真・動画を選択」を開き、送信する項目を選んでから送信先を選びます。文章を送るには「テキストを入力」で入力または貼り付け、「OK」を押して送信先を選びます。
 4. Android が作る転送用ネットワークへの参加確認が表示された場合は、必要に応じて許可します。この OS の確認は、ファイルの受信承認とは別です。
 5. 受信側で両端末の確認コードを照合し、「承認する」を押します。受信後のファイルは、保存先に応じて「写真」、アプリの「ダウンロード」、ファイルアプリから開けます。
 
@@ -170,7 +170,7 @@ flowchart TD
 
 ### ほかのアプリから送信
 
-共有拡張が iOS の共有シートに現れ、ファイル・画像・動画（最大 1,024 件）をそのまま送信先へ送れます。先に AirQuickApp を開く必要はありません。
+ほかのアプリで文章を選択し、「共有」→「AirQuickApp」を選ぶと、ファイルではなく Quick Share のテキストとして送れます。テキストは 1 回につき 1 件（UTF-8 で最大 4 MiB）で、ファイルとは別に送ります。ファイル・画像・動画は、これまでどおり最大 1,024 件をまとめて送れます。
 
 共有拡張は Android の転送用 Wi-Fi を使えないため、共有シートから送信できるのは、両方の端末が同じ LAN で通信できる場合だけです。共通のネットワークがない場合や、クライアント分離のあるネットワークにいる場合など、同じ LAN で通信できないときは、AirQuickApp を開いて送信してください。理由は[経路の選択](#経路の選択)で説明しています。
 

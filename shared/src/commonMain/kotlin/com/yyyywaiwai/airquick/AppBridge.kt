@@ -55,6 +55,9 @@ class AppBridge(initialDeviceType: Int = 0) {
         private set
     var selection by mutableStateOf(emptyList<SharedFile>())
         private set
+    var selectedText by mutableStateOf("")
+        private set
+    val hasSelection get() = selection.isNotEmpty() || selectedText.isNotEmpty()
     var selectionThumbnail by mutableStateOf("")
         private set
     var sharePreparing by mutableStateOf(false)
@@ -108,6 +111,7 @@ class AppBridge(initialDeviceType: Int = 0) {
                 if (id.isBlank()) null else Peer(id, peer.string("name"), peer.number("type").toInt())
             }.distinctBy { it.id }.sortedWith(compareBy(Peer::name, Peer::id))
             "selection" -> {
+                selectedText = ""
                 selection = event.files("files")
                 selectionThumbnail = event.thumbnail().orEmpty()
                 sharePreparing = false
@@ -187,7 +191,15 @@ class AppBridge(initialDeviceType: Int = 0) {
         if (navigationRequest == request) navigationRequest = null
     }
 
-    fun clearSelection() { selection = emptyList(); selectionThumbnail = "" }
+    fun clearSelection() { selection = emptyList(); selectionThumbnail = ""; selectedText = "" }
+
+    fun selectText(text: String) {
+        sharePreparing = false
+        if (!isValidShareText(text)) { error = AppError("invalid_text"); return }
+        clearSelection()
+        selectedText = text
+    }
+
     fun refreshLogs() {
         if (logsLoading) return
         logsLoading = true
@@ -219,13 +231,14 @@ class AppBridge(initialDeviceType: Int = 0) {
     fun dismissTransfer(id: String) { transfers = transfers.filterNot { it.id == id && it.terminal } }
 
     fun send(peer: Peer) {
-        if (selection.isEmpty() || transfers.any { !it.terminal && it.direction == "outgoing" }) return
+        if (!hasSelection || transfers.any { !it.terminal && it.direction == "outgoing" }) return
         val id = Random.nextLong().toULong().toString(16) + Random.nextLong().toULong().toString(16)
         transfers = transfers.filterNot { it.direction == "outgoing" && it.terminal } +
             Transfer(id, "outgoing", "connecting", peer.name, files = selection, peer = peer, thumbnail = selectionThumbnail)
         sendJson(buildJsonObject {
             put("action", "send"); put("id", id); put("deviceId", peer.id)
-            putJsonArray("urls") { selection.forEach { add(it.url) } }
+            if (selectedText.isNotEmpty()) put("text", selectedText)
+            else putJsonArray("urls") { selection.forEach { add(it.url) } }
         })
     }
 
@@ -268,6 +281,10 @@ class AppBridge(initialDeviceType: Int = 0) {
 }
 
 private val transferStates = setOf("consent", "connecting", "waiting", "sending", "receiving", "saving", "finished", "failed", "cancelled")
+private const val MAX_TEXT_BYTES = 4 * 1024 * 1024
+internal fun isValidShareText(text: String): Boolean = text.isNotEmpty() && text.length <= MAX_TEXT_BYTES &&
+    (text.length <= MAX_TEXT_BYTES / 3 || text.encodeToByteArray().size <= MAX_TEXT_BYTES)
+
 internal const val MAX_LOG_ENTRIES = 3000
 internal fun isValidDeviceName(name: String): Boolean {
     val value = name.trim()

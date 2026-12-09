@@ -165,7 +165,7 @@ public final class AirQuickTransport {
               !sending.contains(id), !expiredTransfers.contains("outgoing:" + id),
               (command.urls == nil) != (command.text == nil) else { failSend(command.id, code: "invalid_send"); return }
         if let text = command.text {
-            guard !text.isEmpty, text.utf8.count <= 4 * 1024 * 1024 else { failSend(id, code: "invalid_send"); return }
+            guard AirQuickCommand.validText(text) else { failSend(id, code: "invalid_send"); return }
             sending.insert(id)
             beginTransfer(id, direction: "outgoing")
             bridge.send(to: device, text: text, identifier: id)
