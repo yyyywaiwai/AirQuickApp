@@ -204,10 +204,6 @@ private fun tabIndex(tab: String): Int = when (tab) { "receive" -> 0; "send" -> 
 @Composable
 fun AirQuickShareScreen(bridge: AppBridge, onClose: () -> Unit) {
     var help by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) {
-        bridge.command("status")
-        bridge.command("startDiscovery")
-    }
     MaterialExpressiveTheme(colorScheme = if (isSystemInDarkTheme()) DarkColors else LightColors) {
         CompositionLocalProvider(LocalReduceMotion provides bridge.reduceMotion) {
         Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
@@ -547,6 +543,9 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
                         }
                     }
                 }
+            }
+            if (shareMode && (peers.isEmpty() || outgoing?.state == "failed")) {
+                Text(stringResource(Res.string.help_lim_2), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
             }
             // Keep consent and cancellation reachable even after the peer leaves discovery.
             var lastOutgoing by remember { mutableStateOf<Transfer?>(null) }

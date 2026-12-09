@@ -391,8 +391,8 @@ class UiFixtureTest {
                         render()
                     }
                     render()
-                    assertTrue(commands.any { it.contains("\"status\"") })
-                    assertTrue(commands.any { it.contains("\"startDiscovery\"") })
+                    assertTrue(commands.none { it.contains("\"startDiscovery\"") }, "the native share controller owns discovery")
+                    assertTrue(nodes().any { it.labels().any { text -> "LAN" in text || "局域网" in text } })
                     assertTrue(commands.none { it.contains("\"startReceiving\"") || it.contains("\"listDownloads\"") })
                     assertTrue(nodes().any { preparingLabel in it.labels() })
                     assertTrue(nodes().none { it.labels().any { label -> label in setOf("Logs", "ログ", "日志", "Receive", "受信", "接收", "Select files", "ファイルを選択", "选择文件") } })

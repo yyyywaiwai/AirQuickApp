@@ -36,7 +36,7 @@ XCODE_USER_SCHEME='^\./\.swiftpm/xcode/xcuserdata/[^/]+\.xcuserdatad/xcschemes/x
 MODE="${1:---auto}"
 case "$MODE" in --auto|--offline|--online) ;; *) echo 'Usage: prepare-nearby-app.sh [--auto|--offline|--online]' >&2; exit 2;; esac
 [[ $# -le 1 ]] || { echo 'Too many arguments' >&2; exit 2; }
-[[ "$(shasum -a 256 "$FILES" | awk '{print $1}')" == da49b3896146dedc7c94a3483eed44b0cb185aadef9a4d03a4702ae2cd84f55b ]]
+[[ "$(shasum -a 256 "$FILES" | awk '{print $1}')" == a6faa6ffa4bd2174dc936fcf16d595ddaf4c719ea45b1207393665a8992a8d0a ]]
 [[ "$(shasum -a 256 "$LINKS" | awk '{print $1}')" == 3ead27cda666a395fafcd05f7b070ab3347f092a2a74d7a5e0adc14efc3c34be ]]
 mkdir -p "$OUTPUT"
 LOCK="$OUTPUT/.nearby-app.lock"

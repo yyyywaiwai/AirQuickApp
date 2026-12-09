@@ -31,8 +31,6 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        AirQuickSelection.cleanupOutgoing()
-
         bridge.onCommand = { [weak self] json in
             self?.handleCommand(json)
         }
@@ -48,6 +46,10 @@ final class ShareViewController: UIViewController, UIAdaptivePresentationControl
                 self?.handleTransportEvent(json)
             }
         }
+
+        // Start the radios before Compose startup and file-provider preparation.
+        bridge.command(action: "startDiscovery")
+        AirQuickSelection.cleanupOutgoing()
 
         let child = MainViewControllerKt.ShareViewController(bridge: bridge) { [weak self] in
             self?.close()

@@ -100,7 +100,7 @@ sequenceDiagram
 ```
 
 1. The app listens for BLE advertisements. A device is listed only when it was found over BLE. The app also uses Bonjour (mDNS, the way devices on one local network look each other up without a server) to learn the LAN address of the same device.
-2. To connect, the app first waits up to 3 seconds for that LAN address. If the address is known and the LAN connection succeeds, the whole transfer runs over the LAN. Otherwise the app connects over BLE.
+2. To connect, the app first waits up to 3 seconds for that LAN address. If the address is known and the LAN connection succeeds, the whole transfer runs over the LAN. Otherwise the main app can connect over BLE. The share sheet uses BLE only for discovery: if its first LAN connection fails before a session starts, it retries over LAN once instead of sending the file over BLE.
 3. The two devices run UKEY2, the key exchange Quick Share uses: each side sends a public key, and both arrive at the same secret without sending the secret itself. Each device then computes the 4-digit confirmation code from the result.
 4. On the BLE route, the app asks the Android device for a transfer Wi-Fi. The Android device creates it and passes its name and password over the existing connection, the app asks iOS to join it, and the connection moves to that network. Quick Share calls this move to a faster link a bandwidth upgrade. Joining a network through the public API makes iOS show its own "join Wi-Fi network" confirmation. That confirmation may appear during the connection. It is a different step from checking the confirmation code and accepting the transfer, and the two have no fixed order.
 5. The sender announces what it will send. The receiver checks the confirmation code and accepts or declines.
@@ -115,7 +115,7 @@ flowchart TD
     START(["You pick a device to send to"])
     BLE{"Was the device found over BLE?"}
     NOLIST["It is not listed: BLE detection is required"]
-    LAN{"LAN address resolved within 3 seconds and LAN connection succeeds?"}
+    LAN{"Matching LAN address found and LAN connection succeeds (share sheet: one retry)?"}
     SAMELAN(["Transfer over the same LAN"])
     WHERE{"Sending from the app or from the share sheet?"}
     SHARE["Share sheet: the transfer Wi-Fi is not available. Open the app and send from there"]
