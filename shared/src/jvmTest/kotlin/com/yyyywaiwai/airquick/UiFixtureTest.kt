@@ -68,6 +68,45 @@ class UiFixtureTest {
     }
 
     @Test
+    fun tapSameDeviceAgainAfterItDeclines() {
+        val bridge = AppBridge()
+        val commands = mutableListOf<String>()
+        bridge.onCommand = { commands += it }
+        bridge.update("""{"type":"devices","devices":[{"id":"peer","name":"Pixel"}]}""")
+        bridge.update("""{"type":"selection","files":[{"name":"fixture.bin","url":"file:///fixture.bin","size":1024}]}""")
+        val scene = ImageComposeScene(390, 844, density = Density(1f)) { AirQuickApp(bridge) }
+        try {
+            var frame = 0L
+            fun render(count: Int) { repeat(count) { frame += 16_666_667L; scene.render(frame) } }
+            fun nodes() = scene.semanticsOwners.flatMap { it.rootSemanticsNode.nodes() }
+            fun tap(label: String) {
+                val point = nodes().first { label in it.labels() }.boundsInWindow.center
+                scene.sendPointerEvent(PointerEventType.Press, point)
+                scene.sendPointerEvent(PointerEventType.Release, point)
+            }
+
+            render(60)
+            tap("送信")
+            render(60)
+            tap("Pixel")
+            render(60)
+            val first = bridge.transfers.single()
+            bridge.update("""{"type":"transfer","id":"${first.id}","state":"waiting","pin":"1234"}""")
+            render(60)
+            bridge.update("""{"type":"transfer","id":"${first.id}","state":"cancelled"}""")
+            render(60)
+            assertTrue(nodes().any { "キャンセルしました" in it.labels() })
+            tap("Pixel")
+            render(60)
+            val retry = bridge.transfers.single()
+            assertTrue(retry.id != first.id)
+            assertEquals("connecting", retry.state)
+            assertEquals(first.files, retry.files)
+            assertEquals(2, commands.count { it.contains("\"action\":\"send\"") })
+        } finally { scene.close() }
+    }
+
+    @Test
     fun enterTextAndSendWithoutSelectingAFile() {
         val bridge = AppBridge()
         val commands = mutableListOf<String>()

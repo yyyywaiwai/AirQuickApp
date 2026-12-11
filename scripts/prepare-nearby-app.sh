@@ -24,13 +24,14 @@ L2CAP_BRIDGE='./internal/platform/implementation/apple/ble_medium.mm'
 L2CAP_MEDIUM_HEADER='./internal/platform/implementation/apple/Mediums/BLE/GNCBLEMedium.h'
 L2CAP_MEDIUM='./internal/platform/implementation/apple/Mediums/BLE/GNCBLEMedium.m'
 PAYLOAD_MANAGER='./connections/implementation/payload_manager.cc'
+BLE_LEAKS='./internal/platform/implementation/apple/Mediums/BLE/GNCLeaks.m'
 BWU_MANAGER='./connections/implementation/bwu_manager.cc'
 NW_PARAMS='./internal/platform/implementation/apple/Mediums/WiFiCommon/GNCNWParameters.m'
 WAIT_DISCOVERER='./connections/swift/NearbyConnections/Sources/Discoverer.swift'
 PACKAGE='./Package.swift'
 TRACKER='./connections/implementation/mediums/ble/discovered_peripheral_tracker'
 OLD_OVERLAYS=("$HOTSPOT" "$WIFI" "$BWU" "$PEER_CHANNEL" "$PEER_BASE_HEADER" "$PEER_BASE_SOURCE" "$PEER_PCP" "$PEER_GATE" "$L2CAP_BLE" "$L2CAP_BRIDGE" "$L2CAP_MEDIUM_HEADER" "$L2CAP_MEDIUM")
-OVERLAYS=("${OLD_OVERLAYS[@]}" "$NW_PARAMS" "$WAIT_DISCOVERER" "$PACKAGE" "$TRACKER.cc" "$TRACKER.h" "$PAYLOAD_MANAGER")
+OVERLAYS=("${OLD_OVERLAYS[@]}" "$NW_PARAMS" "$WAIT_DISCOVERER" "$PACKAGE" "$TRACKER.cc" "$TRACKER.h" "$PAYLOAD_MANAGER" "$BLE_LEAKS")
 LEGACY_HOTSPOT=440c6a388a8a579f9f6218a42439972aee5cc5fff7c06f77e810f9aa8608d601
 XCODE_USER_SCHEME='^\./\.swiftpm/xcode/xcuserdata/[^/]+\.xcuserdatad/xcschemes/xcschememanagement\.plist$'
 MODE="${1:---auto}"
@@ -66,7 +67,7 @@ trap 'exit 1' HUP INT TERM
 printf '%s\n' "${OLD_OVERLAYS[@]}" "${OVERLAYS[@]}" "$BWU_MANAGER" | LC_ALL=C sort -u > "$TMP/overlay.paths"
 manifest() {
   local hashes="$1" dest="$2"
-  awk -v a="$HOTSPOT" -v b="$WIFI" -v c="$BWU" -v p="$PEER_PCP" -v m="$BWU_MANAGER" -v n="$NW_PARAMS" -v d="$WAIT_DISCOVERER" -v q="$PACKAGE" -v t="$TRACKER.cc" -v h="$TRACKER.h" -v f="$PAYLOAD_MANAGER" -v added="$PEER_GATE" '
+  awk -v a="$HOTSPOT" -v b="$WIFI" -v c="$BWU" -v p="$PEER_PCP" -v m="$BWU_MANAGER" -v n="$NW_PARAMS" -v d="$WAIT_DISCOVERER" -v q="$PACKAGE" -v t="$TRACKER.cc" -v h="$TRACKER.h" -v f="$PAYLOAD_MANAGER" -v l="$BLE_LEAKS" -v added="$PEER_GATE" '
     FILENAME==ARGV[1] { if (allowed[$0]++) bad=1; total++; next }
     FILENAME==ARGV[2] {
       if (length($1)!=64 || $1 ~ /[^0-9a-f]/ || NF!=2 || !($2 in allowed) || seen[$2]++) bad=1
@@ -74,6 +75,10 @@ manifest() {
     }
     { path=substr($0,67); if (path==added) bad=1; if (path in hash) { print hash[path] "  " path; found[path]++ } else print }
     END {
+      if (l in hash) {
+        if (count!=19 || !(f in hash)) exit 1
+        count--
+      }
       if (f in hash) {
         if (count!=18 || !(t in hash) || !(h in hash)) exit 1
         count--
@@ -134,6 +139,7 @@ cp "$APP/GNCHotspotMedium.m" "$TREE/$HOTSPOT"
 (cd "$TREE" && patch -s -p1 < "$APP/ble-peripheral-lifecycle.patch")
 (cd "$TREE" && patch -s -p1 < "$APP/parallel-ble-discovery.patch")
 (cd "$TREE" && patch -s -F 0 -p1 < "$APP/wait-for-file-wifi.patch")
+(cd "$TREE" && patch -s -F 0 -p1 < "$APP/ble-deallocation-warning.patch")
 cp "$APP/aq_ble_peer_ready_gate.h" "$TREE/$PEER_GATE"
 python3 "$APP/redact-hotspot.py" "$TREE"
 python3 "$APP/patch-ble-discovery.py" "$TREE"
