@@ -13,7 +13,7 @@ python3 tests/test-p2p-build-audit.py
 python3 tests/test-prepare-nearby-app.py
 python3 tests/test-hybrid-sdk.py
 python3 tests/test-ble-discovery.py
-bash tests/test-ble-deallocation.sh
+bash AirQuickCore/tests/p2p-sdk/test-ble-deallocation.sh "$PWD/.build/airquick-app/nearby-sdk-product"
 python3 tests/test-discovery-fetch.py
 python3 tests/test-lan-cache-wait.py
 python3 tests/test-outgoing-wifi.py

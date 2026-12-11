@@ -32,27 +32,31 @@ previous = old + [params, wait_discoverer, package]
 payload_manager = 'connections/implementation/payload_manager.cc'
 ble_leaks = 'internal/platform/implementation/apple/Mediums/BLE/GNCLeaks.m'
 previous_tracker = previous + [tracker + '.cc', tracker + '.h']
-previous_payload = previous_tracker + [payload_manager]
-current = previous_payload + [ble_leaks]
+current = previous_tracker + [payload_manager]
 digest = lambda data: hashlib.sha256(data).hexdigest()
+
+
+def tree_manifest(tree):
+    return ''.join(f'{digest(p.read_bytes())}  ./{p.relative_to(tree)}\n'
+                   for p in sorted(tree.rglob('*')) if p.is_file())
+
 with tempfile.TemporaryDirectory() as tmp:
     root = Path(tmp)
     for d in ('AirQuickCore/scripts', 'AirQuickCore/vendor/google-nearby', 'scripts/nearby-app', 'baseline'):
         (root / d).mkdir(parents=True)
     baseline = root / 'baseline'
-    for name in set(old + current + previous_lan + ['other/file']) - {gate}:
+    for name in set(old + current + previous_lan + [ble_leaks, 'other/file']) - {gate}:
         p = baseline / name
         p.parent.mkdir(parents=True, exist_ok=True)
         p.write_text('base ' + name + '\n')
-    manifest = ''.join(f'{digest(p.read_bytes())}  ./{p.relative_to(baseline)}\n'
-                       for p in sorted(baseline.rglob('*')) if p.is_file())
+    manifest = tree_manifest(baseline)
     vendor = root / 'AirQuickCore/vendor/google-nearby'
     (vendor / 'source-files.sha256').write_text(manifest)
     (vendor / 'source-symlinks.tsv').write_text('')
     legacy = b'legacy stub'
     prepare = root / 'scripts/prepare-nearby-app.sh'
     def bake(manifest_text):
-        s = script.replace('a6faa6ffa4bd2174dc936fcf16d595ddaf4c719ea45b1207393665a8992a8d0a', digest(manifest_text.encode()))
+        s = script.replace('97b2c78863c176c5bf337299b51ceef872db3a1238644864da1934604b7da9fb', digest(manifest_text.encode()))
         s = s.replace('3ead27cda666a395fafcd05f7b070ab3347f092a2a74d7a5e0adc14efc3c34be', digest(b''))
         s = s.replace('440c6a388a8a579f9f6218a42439972aee5cc5fff7c06f77e810f9aa8608d601', digest(legacy))
         prepare.write_text(s)
@@ -78,7 +82,6 @@ cp -R "$AQ_NEARBY_SOURCE" "$root/.build/nearby-sdk-product"
     make_patch('ble-peripheral-lifecycle.patch', [old[9]])
     make_patch('parallel-ble-discovery.patch', previous_tracker[-2:])
     make_patch('wait-for-file-wifi.patch', [payload_manager])
-    make_patch('ble-deallocation-warning.patch', [ble_leaks])
     def fake_script(name, paths):
         (app / name).write_text(f"""from pathlib import Path
 import sys
@@ -123,9 +126,8 @@ for name in {paths!r}:
         for path in previous_tracker[-2:]:
             assert (target / path).read_text().endswith('parallel-ble-discovery.patch\n')
         assert (target / payload_manager).read_text().endswith('wait-for-file-wifi.patch\n')
-        assert (target / ble_leaks).read_text().endswith('ble-deallocation-warning.patch\n')
         assert len(state.read_text().splitlines()) == len(current)
-    for paths in (old[:3], old, previous_lan, old + [params], old + [params, wait_discoverer], previous, previous_tracker, previous_payload):
+    for paths in (old[:3], old, previous_lan, old + [params], old + [params, wait_discoverer], previous, previous_tracker, current):
         install_previous(paths)
         edit = target / 'other/file'
         original = edit.read_bytes()
@@ -142,6 +144,21 @@ for name in {paths!r}:
         verify_current()
         assert (target / '.DS_Store').read_bytes() == b'finder' and scheme.read_bytes() == b'scheme'
         run()
+    # The previous App build tracked GNCLeaks.m as an overlay; Core now owns that file.
+    install_previous(current + [ble_leaks])
+    saved_files.write_text(tree_manifest(target))
+    saved_links.write_text('')
+    leaks = target / ble_leaks
+    old_leaks = leaks.read_bytes()
+    leaks.write_bytes(old_leaks + b' user edit')
+    run(False)
+    assert leaks.read_bytes() == old_leaks + b' user edit'
+    leaks.write_bytes(old_leaks)
+    assert 'changed; rebuilding' in run().stdout
+    verify_current()
+    assert leaks.read_bytes() == (baseline / ble_leaks).read_bytes()
+    assert ble_leaks not in state.read_text()
+    assert 'Verified pinned Nearby app source' in run().stdout
     # Legacy untracked state, arbitrary subsets, local modifications and symlinks.
     state.unlink()
     shutil.rmtree(target)
@@ -194,8 +211,7 @@ exec /bin/mv "$@"
     # distinguishes an unmodified earlier build from a modified one.
     def regen_base(path, extra):
         (baseline / path).write_bytes((baseline / path).read_bytes() + extra)
-        new_manifest = ''.join(f'{digest(p.read_bytes())}  ./{p.relative_to(baseline)}\n'
-                               for p in sorted(baseline.rglob('*')) if p.is_file())
+        new_manifest = tree_manifest(baseline)
         (vendor / 'source-files.sha256').write_text(new_manifest)
         bake(new_manifest)
     # Stale and unmodified: rebuilt, then a no-op verify.
