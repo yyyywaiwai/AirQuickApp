@@ -217,7 +217,11 @@ Start sending or accept a receive request while the app is open, and the transfe
 
 ## Install
 
-There is no App Store release: build the app with Xcode and sign it with your own Apple Developer team. Enable App Groups on both App IDs and assign `group.com.yyyywaiwai.AirQuickApp` to both. Enable Hotspot Configuration only on the main app’s App ID.
+Download AirQuickApp from the [App Store](https://apps.apple.com/app/airquickapp/id6831516280).
+
+### Build from source
+
+Build the app with Xcode and sign it with your own Apple Developer team. Enable App Groups on both App IDs and assign `group.com.yyyywaiwai.AirQuickApp` to both. Enable Hotspot Configuration only on the main app’s App ID.
 
 The project files carry the author's identifiers. With a different Apple team you must edit:
 

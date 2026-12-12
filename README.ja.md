@@ -217,7 +217,11 @@ AirQuickApp で「受信を開始」をタップします。Android に送信先
 
 ## インストール
 
-App Store 版はありません。Xcode でビルドし、自分の Apple Developer team で署名してインストールします。App Groups はアプリ本体と共有拡張の両方の App ID で有効にし、どちらにも `group.com.yyyywaiwai.AirQuickApp` を割り当てます。Hotspot Configuration を有効にするのは本体の App ID だけです。
+AirQuickApp は [App Store](https://apps.apple.com/jp/app/airquickapp/id6831516280) からダウンロードできます。
+
+### ソースからビルドする場合
+
+Xcode でビルドし、自分の Apple Developer team で署名してインストールします。App Groups はアプリ本体と共有拡張の両方の App ID で有効にし、どちらにも `group.com.yyyywaiwai.AirQuickApp` を割り当てます。Hotspot Configuration を有効にするのは本体の App ID だけです。
 
 プロジェクトには作者の識別子が入っています。別の team で署名する場合、次のファイルを編集します。
 
