@@ -32,6 +32,30 @@ for (index, url) in urls.enumerated() {
     check((try? Data(contentsOf: url)) == (try? Data(contentsOf: source)))
     check(selected[index]["size"] as? Int == (try? Data(contentsOf: source))?.count)
 }
+let album = sources.appendingPathComponent("Album (2024)", isDirectory: true)
+try manager.createDirectory(at: album, withIntermediateDirectories: true)
+rejects { _ = try AirQuickSelection.copy([album], documents: documents) }
+for dir in ["CD1", "CD2/奥"] {
+    let disc = album.appendingPathComponent(dir, isDirectory: true)
+    try manager.createDirectory(at: disc, withIntermediateDirectories: true)
+    try Data(dir.utf8).write(to: disc.appendingPathComponent("同名.txt"))
+}
+try Data("hidden".utf8).write(to: album.appendingPathComponent(".DS_Store"))
+let staged = try AirQuickSelection.copy([album, image], documents: documents)
+check(staged[0]["fileCount"] as? Int == 2)
+check(staged.count == 2 && staged[0]["name"] as? String == "Album (2024)/")
+let copy = URL(string: staged[0]["url"] as! String)!
+let tree = try AQFolderTransfer.expand([copy])
+check(tree.map(\.parentFolder) == ["Album (2024)/CD1", "Album (2024)/CD2/奥"])
+check(tree.map { try? Data(contentsOf: $0.url) } == [Data("CD1".utf8), Data("CD2/奥".utf8)])
+check(staged[0]["size"] as? Int64 == tree.reduce(Int64(0)) { $0 + $1.size })
+rejects { _ = try AQFolderTransfer.expand([album], maxFiles: 1) }
+rejects { _ = try AQFolderTransfer.expand([album], maxBytes: 2) }
+let nestedLink = album.appendingPathComponent("CD1/linked")
+try manager.createSymbolicLink(at: nestedLink, withDestinationURL: image)
+rejects { _ = try AirQuickSelection.copy([album], documents: documents) }
+try manager.removeItem(at: nestedLink)
+print("Folder staging: nested duplicate names, hidden files, budgets, links and empty selections passed")
 let originalBatches = batches()
 rejects { _ = try AirQuickSelection.copy([], documents: documents) }
 rejects { _ = try AirQuickSelection.copy(Array(repeating: image, count: 1025), documents: documents) }
@@ -115,6 +139,11 @@ func loadShared(_ items: [NSExtensionItem]) -> Result<AirQuickSelection.SharedCo
     guard let result else { preconditionFailure("shared provider fixture timed out") }
     return result
 }
+let folderProvider = NSItemProvider(object: album as NSURL)
+if case .files(let shared) = try loadShared([item([folderProvider])]).get() {
+    let sharedRoot = URL(string: shared[0]["url"] as! String)!
+    check((try? AQFolderTransfer.expand([sharedRoot]).count) == 2)
+} else { preconditionFailure("expected a shared folder") }
 let textFile = try file("Meeting Notes.txt", contents: "agenda")
 let pdfFile = try file("Report.pdf", contents: "%PDF-1.4")
 let textFileProvider = NSItemProvider(contentsOf: textFile)!

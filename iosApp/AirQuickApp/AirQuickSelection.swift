@@ -6,6 +6,7 @@ final class AirQuickSelection {
     private let directory: URL
     private let expectedCount: Int
     private var files: [[String: Any]] = []
+    private var fileCount = 0
     private var total: Int64 = 0
     private var completed = false
 
@@ -25,10 +26,31 @@ final class AirQuickSelection {
         let manager = FileManager.default
         let limit: Int64 = 4 * 1024 * 1024 * 1024
         let reserve: Int64 = 64 * 1024 * 1024
-        guard url.isFileURL, files.count < expectedCount else { throw Self.invalid("file_count_limit") }
+        guard url.isFileURL, files.count < expectedCount, fileCount < 1024 else { throw Self.invalid("file_count_limit") }
         let accessed = url.startAccessingSecurityScopedResource()
         defer { if accessed { url.stopAccessingSecurityScopedResource() } }
-        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+        let values = try url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey])
+        if values.isDirectory == true, values.isSymbolicLink == false {
+            let batch = directory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            let name = suggestedName.flatMap { AQFolderTransfer.validName($0) ? $0 : nil } ?? url.lastPathComponent
+            let destination = batch.appendingPathComponent(name, isDirectory: true)
+            try manager.createDirectory(at: batch, withIntermediateDirectories: false)
+            var staged = false
+            defer { if !staged { try? manager.removeItem(at: batch) } }
+            do {
+                let result = try AQFolderTransfer.stage(url, to: destination, maxFiles: 1024 - fileCount, maxBytes: limit - total)
+                guard let count = result["count"]?.intValue, let size = result["size"]?.int64Value else { throw Self.invalid("file_read_failed") }
+                total += size
+                fileCount += count
+                files.append(["name": name + "/", "url": destination.absoluteString, "size": size, "fileCount": count])
+                staged = true
+                return
+            } catch AQFolderTransfer.Failure.fileCount { throw Self.invalid("file_count_limit") }
+              catch AQFolderTransfer.Failure.fileSize { throw Self.invalid("file_size_limit") }
+              catch AQFolderTransfer.Failure.noSpace { throw Self.invalid("not_enough_space") }
+              catch AQFolderTransfer.Failure.changed { throw Self.invalid("file_changed") }
+              catch { throw Self.invalid("file_read_failed") }
+        }
         guard values.isRegularFile == true, values.isSymbolicLink != true, let size = values.fileSize, size >= 0,
               Int64(size) <= limit - total else { throw Self.invalid("file_size_limit") }
         guard let available = try directory.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
@@ -55,6 +77,7 @@ final class AirQuickSelection {
         try manager.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: destination.path)
         #endif
         guard try destination.resourceValues(forKeys: [.fileSizeKey]).fileSize == size else { throw Self.invalid("file_changed") }
+        fileCount += 1
         total += Int64(size)
         files.append(["name": destination.lastPathComponent, "url": destination.absoluteString, "size": size])
     }
@@ -206,6 +229,7 @@ final class AirQuickSelection {
     }
 
     private static func preferredFileRepresentationType(for provider: NSItemProvider, includeText: Bool) -> String? {
+        if provider.hasItemConformingToTypeIdentifier(UTType.folder.identifier) { return UTType.folder.identifier }
         if let media = provider.registeredTypeIdentifiers.first(where: { identifier in
             guard let type = UTType(identifier) else { return false }
             return type.conforms(to: .image) || type.conforms(to: .movie) || type.conforms(to: .video) || type.conforms(to: .audio)

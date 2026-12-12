@@ -64,9 +64,14 @@ class UiFixtureTest {
                 assertEquals(if (theme) 0xFF121318.toInt() else 0xFFF2F0F5.toInt(), image.getRGB(0, 100), "system theme must update the existing screen")
                 tap("ファイルを選択")
                 assertTrue(commands.last().contains("selectFiles"))
+                tap("フォルダを選択")
+                assertTrue(commands.last().contains("selectFolder"))
                 tap("写真・動画を選択")
                 assertTrue(commands.last().contains("selectPhotos"))
             }
+            bridge.update("""{"type":"selection","files":[{"name":"Album/","url":"file:///Album/","fileCount":4},{"name":"single.txt","url":"file:///single.txt"}]}""")
+            render()
+            assertTrue(scene.semanticsOwners.flatMap { it.rootSemanticsNode.nodes() }.any { "5 個のファイル" in it.labels() })
         } finally { scene.close() }
     }
 

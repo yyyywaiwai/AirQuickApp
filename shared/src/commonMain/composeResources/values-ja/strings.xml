@@ -66,6 +66,7 @@
     <string name="enter_text">テキストを入力</string>
     <string name="edit_text">テキストを編集</string>
     <string name="invalid_text">テキストは空欄にせず、UTF-8 で 4 MiB 以内にしてください。</string>
+    <string name="select_folder">フォルダを選択</string>
     <string name="select_files">ファイルを選択</string>
     <string name="select_photos">写真・動画を選択</string>
     <string name="remove_files">選択を解除</string>

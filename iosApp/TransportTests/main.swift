@@ -200,6 +200,33 @@ check(events.last?["error"] as? String == "invalid_file")
 print("AirQuickTransport tests passed")
 let testRoot = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
 defer { try? FileManager.default.removeItem(at: testRoot) }
+do {
+    let root = testRoot.appendingPathComponent("FolderReceived", isDirectory: true)
+    for number in 0...1 {
+        let batch = try AirQuickDownloads.makeDestination(root: root)
+        let files = try ["CD1", "CD2/奥"].map { part -> URL in
+            let dir = batch.appendingPathComponent("Album (2024)/" + part, isDirectory: true)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let file = dir.appendingPathComponent("same.jpg")
+            try Data("\(number)".utf8).write(to: file)
+            return file
+        }
+        let published = AirQuickDownloads.publishFolder(files, in: batch)
+        let name = number == 0 ? "Album (2024)" : "Album (2024) (1)"
+        check(!FileManager.default.fileExists(atPath: batch.path))
+        check(published.map(\.path) == ["CD1", "CD2/奥"].map { root.path + "/" + name + "/" + $0 + "/same.jpg" })
+        check(published.allSatisfy { (try? Data(contentsOf: $0)) == Data("\(number)".utf8) })
+    }
+    let history = try AirQuickDownloads.files(root: root)
+    check(history.count == 4 && Set(history.compactMap { $0["parentFolder"] as? String }).count == 4)
+    let batch = try AirQuickDownloads.makeDestination(root: root)
+    let loose = batch.appendingPathComponent("loose.txt")
+    let nested = batch.appendingPathComponent("folder/nested.txt")
+    check(AirQuickDownloads.publishFolder([loose, nested], in: batch) == [loose, nested])
+    try FileManager.default.createSymbolicLink(at: batch.appendingPathComponent("folder"), withDestinationURL: root)
+    check(AirQuickDownloads.publishFolder([nested], in: batch) == [nested])
+    print("Folder publication, duplicate folder naming, history and mixed transfers passed")
+}
 let received = testRoot.appendingPathComponent("Received", isDirectory: true)
 let first = try AirQuickDownloads.makeDestination(root: received)
 let second = try AirQuickDownloads.makeDestination(root: received)
@@ -284,7 +311,11 @@ check(FileManager.default.fileExists(atPath: externalFile.path))
 do {
     let transportDownloads = testRoot.appendingPathComponent("TransportReceived", isDirectory: true)
     let dlBackground = MockBackgroundExecution()
-    let dlTransport = AirQuickTransport(defaults: preferences, background: dlBackground, downloadsRoot: transportDownloads)
+    // Both transports observe the same mock bridge. Only the one accepting this batch should import photos.
+    let dlSuite = suiteName + ".downloads"
+    let dlPreferences = UserDefaults(suiteName: dlSuite)!
+    defer { dlPreferences.removePersistentDomain(forName: dlSuite) }
+    let dlTransport = AirQuickTransport(defaults: dlPreferences, background: dlBackground, downloadsRoot: transportDownloads)
     var dlEvents: [[String: Any]] = []
     dlTransport.onEvent = { json in
         guard let data = json.data(using: .utf8), let event = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { preconditionFailure("Invalid event") }
@@ -333,6 +364,23 @@ do {
     dlCommand(["action": "deleteDownload", "url": activeFile.absoluteString])
     check(dlEvents.last?["type"] as? String == "history" && (dlEvents.last?["files"] as? [[String: Any]])?.isEmpty == true)
     check(!FileManager.default.fileExists(atPath: activeFile.path))
+
+    // A photo sent in a folder must not be imported and removed from the tree.
+    dlCommand(["action": "setMediaSaveDestination", "mediaSaveDestination": "photos"])
+    let beforeFolder = AirQuickPhotos.requests.count
+    NotificationCenter.default.post(name: .init("AQTransferChanged"), object: AQNearbyBridge.shared,
+                                    userInfo: ["id": "album", "direction": "incoming", "state": "consent"])
+    dlCommand(["action": "respond", "id": "album", "accept": true])
+    let nested = AQNearbyBridge.shared.destinations.last!.appendingPathComponent("Album/CD1/cover.jpg")
+    try FileManager.default.createDirectory(at: nested.deletingLastPathComponent(), withIntermediateDirectories: true)
+    try Data("cover".utf8).write(to: nested)
+    NotificationCenter.default.post(name: .init("AQTransferChanged"), object: AQNearbyBridge.shared,
+                                    userInfo: ["id": "album", "direction": "incoming", "state": "finished", "urls": [nested]])
+    let cover = transportDownloads.appendingPathComponent("Album/CD1/cover.jpg")
+    check((try? Data(contentsOf: cover)) == Data("cover".utf8))
+    check(dlEvents.last?["state"] as? String == "finished")
+    check(dlEvents.last?["urls"] as? [String] == [cover.absoluteString])
+    check(AirQuickPhotos.requests.count == beforeFolder)
 }
 print("AirQuickDownloads tests passed")
 

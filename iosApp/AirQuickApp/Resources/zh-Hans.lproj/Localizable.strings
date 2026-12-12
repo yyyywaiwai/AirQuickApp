@@ -2,7 +2,7 @@
 "share_text_separately" = "请每次只分享一段文本，并与文件分开发送。";
 "file_read_failed" = "未能读取文件。";
 "file_count_limit" = "请选择 1–1,024 个文件。";
-"file_size_limit" = "仅可选择单个文件（不能选择文件夹），总大小不超过 4 GB。";
+"file_size_limit" = "所选文件总大小不能超过 4 GB。";
 "not_enough_space" = "可用空间不足。";
 "file_changed" = "文件大小在复制过程中发生了变化。";
 "ok" = "确定";

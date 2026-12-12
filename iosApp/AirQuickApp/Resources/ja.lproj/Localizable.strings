@@ -2,7 +2,7 @@
 "share_text_separately" = "テキストは1件ずつ、ファイルとは別に共有してください。";
 "file_read_failed" = "ファイルを読み込めませんでした。";
 "file_count_limit" = "1〜1,024 個のファイルを選択してください。";
-"file_size_limit" = "フォルダは選択できません。ファイルは合計 4 GB まで選択できます。";
+"file_size_limit" = "ファイルは合計 4 GB まで選択できます。";
 "not_enough_space" = "空き容量が不足しています。";
 "file_changed" = "ファイルのサイズがコピー中に変わりました。";
 "ok" = "OK";

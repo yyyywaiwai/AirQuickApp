@@ -14,7 +14,7 @@ internal sealed interface QrPairing {
     data object Receive : QrPairing
 }
 data class LogEntry(val time: Long, val level: String, val category: String, val message: String, val timeText: String = "")
-data class SharedFile(val name: String, val url: String, val size: Long = 0)
+data class SharedFile(val name: String, val url: String, val size: Long = 0, val fileCount: Int = 1)
 /** A screen requested from outside the UI, e.g. a Control Center control or a Shortcut. */
 data class NavigationRequest(val tab: String, val serial: Int)
 data class Transfer(
@@ -349,7 +349,12 @@ private fun JsonObject.array(key: String) = (this[key] as? JsonArray).orEmpty()
 private fun JsonObject.files(key: String) = array(key).mapNotNull { element ->
     val file = element as? JsonObject ?: return@mapNotNull null
     val name = file.string("name")
-    if (name.isBlank()) null else SharedFile(name, file.string("url"), file.number("size").coerceAtLeast(0))
+    val parent = file.string("parentFolder")
+    val displayName = if (parent.isEmpty()) name else "$parent/$name"
+    if (name.isBlank()) null else SharedFile(
+        displayName, file.string("url"), file.number("size").coerceAtLeast(0),
+        file.nonnegativeInt("fileCount")?.coerceIn(1, 1024) ?: 1,
+    )
 }
 
 fun formatSize(bytes: Long): String = when {

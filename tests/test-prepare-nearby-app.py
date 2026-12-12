@@ -56,7 +56,7 @@ with tempfile.TemporaryDirectory() as tmp:
     legacy = b'legacy stub'
     prepare = root / 'scripts/prepare-nearby-app.sh'
     def bake(manifest_text):
-        s = script.replace('bbd14bba768552977575f4077563e3471660911d5c774c8796fa2ed08a006a63', digest(manifest_text.encode()))
+        s = script.replace('21353e5330dd4b905919e40296a4eb64c9a7b234dffce683c8ab8c8f0774c0a0', digest(manifest_text.encode()))
         s = s.replace('3ead27cda666a395fafcd05f7b070ab3347f092a2a74d7a5e0adc14efc3c34be', digest(b''))
         s = s.replace('440c6a388a8a579f9f6218a42439972aee5cc5fff7c06f77e810f9aa8608d601', digest(legacy))
         prepare.write_text(s)

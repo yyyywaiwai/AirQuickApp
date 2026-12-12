@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/.."
 output="$(mktemp -d "${TMPDIR:-/tmp}/airquick-selection.XXXXXX")"
 trap 'rm -rf "$output"' EXIT
-swiftc iosApp/AirQuickApp/Transport/AirQuickCommand.swift iosApp/AirQuickApp/AirQuickSelection.swift iosApp/SelectionTests/main.swift -o "$output/tests"
+swiftc AirQuickCore/Sources/AirQuickCore/AQFolderTransfer.swift iosApp/AirQuickApp/Transport/AirQuickCommand.swift iosApp/AirQuickApp/AirQuickSelection.swift iosApp/SelectionTests/main.swift -o "$output/tests"
 "$output/tests"
 python3 - <<'PY'
 from pathlib import Path

@@ -279,11 +279,17 @@ public final class AirQuickTransport {
             // The document picker copies selected files into the app sandbox before sending.
             if urls.allSatisfy(\.isFileURL) {
                 let container = URL(fileURLWithPath: NSHomeDirectory()).standardizedFileURL.resolvingSymlinksInPath().path + "/"
+                let outgoing = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first?
+                    .appendingPathComponent("Outgoing").standardizedFileURL.resolvingSymlinksInPath().path
                 guard urls.allSatisfy({ url in
                     let path = url.standardizedFileURL.resolvingSymlinksInPath().path
                     guard path.hasPrefix(container), FileManager.default.isReadableFile(atPath: path),
-                          let values = try? URL(fileURLWithPath: path).resourceValues(forKeys: [.isRegularFileKey]) else { return false }
-                    return values.isRegularFile == true
+                          let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]),
+                          values.isSymbolicLink == false else { return false }
+                    if values.isRegularFile == true { return true }
+                    guard values.isDirectory == true, let outgoing, path.hasPrefix(outgoing + "/") else { return false }
+                    let parts = path.dropFirst(outgoing.count + 1).split(separator: "/")
+                    return parts.count == 3 && UUID(uuidString: String(parts[0])) != nil && UUID(uuidString: String(parts[1])) != nil
                 }) else { failSend(id, code: "invalid_file"); return }
             }
             sending.insert(id)
@@ -335,7 +341,17 @@ public final class AirQuickTransport {
             if let key = item.key as? String { result[key] = item.value }
         }
         event["type"] = "transfer"
-        let urls = event["urls"] as? [URL] ?? []
+        let original = event["urls"] as? [URL] ?? []
+        let batch = incomingDestinations[id]
+        let urls: [URL]
+        if direction == "incoming", state == "finished", let batch {
+            urls = AirQuickDownloads.publishFolder(original, in: batch)
+            if urls != original, let file = urls.first {
+                let root = batch.deletingLastPathComponent()
+                let folder = file.pathComponents[root.pathComponents.count]
+                incomingDestinations[id] = root.appendingPathComponent(folder, isDirectory: true)
+            }
+        } else { urls = original }
         if event["urls"] is [URL] { event["urls"] = urls.map(\.absoluteString) }
         if state == "failed" { event["error"] = "transfer_failed" }
         if incomingExpired && state != "finished" {
@@ -351,7 +367,13 @@ public final class AirQuickTransport {
                 var previewEvent = event
                 previewEvent["thumbnail"] = thumbnail
                 #if !AIRQUICK_APP_EXTENSION
-                let media = urls.filter { $0.isFileURL && AirQuickPhotos.isMedia($0) }
+                // Folder members must stay together in Files, including photos and videos.
+                let media = original.filter { url in
+                    guard url.isFileURL, AirQuickPhotos.isMedia(url) else { return false }
+                    guard let batch else { return true }
+                    let directory = url.deletingLastPathComponent().standardizedFileURL.path
+                    return !directory.hasPrefix(batch.standardizedFileURL.path + "/")
+                }
                 guard saveToPhotos, !media.isEmpty else {
                     self.incomingDestinations.removeValue(forKey: id)
                     self.emit(previewEvent)

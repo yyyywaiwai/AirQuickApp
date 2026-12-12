@@ -66,6 +66,7 @@
     <string name="enter_text">Wpisz tekst</string>
     <string name="edit_text">Edytuj tekst</string>
     <string name="invalid_text">Tekst nie może być pusty ani przekraczać 4 MiB w kodowaniu UTF-8.</string>
+    <string name="select_folder">Wybierz folder</string>
     <string name="select_files">Wybierz pliki</string>
     <string name="select_photos">Wybierz ze Zdjęć</string>
     <string name="remove_files">Wyczyść zaznaczenie</string>

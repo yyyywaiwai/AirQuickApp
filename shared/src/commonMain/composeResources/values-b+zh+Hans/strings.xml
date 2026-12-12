@@ -66,6 +66,7 @@
     <string name="enter_text">输入文本</string>
     <string name="edit_text">编辑文本</string>
     <string name="invalid_text">文本不能为空，且 UTF-8 编码后不得超过 4 MiB。</string>
+    <string name="select_folder">选择文件夹</string>
     <string name="select_files">选择文件</string>
     <string name="select_photos">选择照片和视频</string>
     <string name="remove_files">取消选择</string>

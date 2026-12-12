@@ -560,7 +560,10 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
                     Text(
                         when {
                             bridge.selectedText.isNotEmpty() -> bridge.selectedText.let { if (it.length > 200) it.take(200) + "…" else it }
-                            bridge.selection.isNotEmpty() -> pluralStringResource(Res.plurals.file_count, bridge.selection.size, bridge.selection.size)
+                            bridge.selection.isNotEmpty() -> {
+                                val count = bridge.selection.sumOf { it.fileCount }
+                                pluralStringResource(Res.plurals.file_count, count, count)
+                            }
                             shareMode && bridge.sharePreparing -> stringResource(Res.string.preparing_content)
                             shareMode -> stringResource(Res.string.share_no_content)
                             else -> stringResource(Res.string.choose_content_to_send)
@@ -584,8 +587,15 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
             if (!shareMode) {
                 Spacer(Modifier.height(20.dp))
                 if (bridge.selection.isEmpty()) {
-                    TextButton(onClick = { draft = bridge.selectedText }, modifier = Modifier.align(Alignment.End)) {
-                        Text(stringResource(if (bridge.hasSelection) Res.string.edit_text else Res.string.enter_text))
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                        if (!bridge.hasSelection) {
+                            TextButton(onClick = { bridge.command("selectFolder") }) {
+                                Text(stringResource(Res.string.select_folder))
+                            }
+                        }
+                        TextButton(onClick = { draft = bridge.selectedText }) {
+                            Text(stringResource(if (bridge.hasSelection) Res.string.edit_text else Res.string.enter_text))
+                        }
                     }
                 }
                 Crossfade(targetState = !bridge.hasSelection, modifier = Modifier.fillMaxWidth(), animationSpec = aqEffects(), label = "actions") { noSelection ->

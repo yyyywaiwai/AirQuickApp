@@ -2,7 +2,7 @@
 "share_text_separately" = "Share one text selection at a time, separately from files.";
 "file_read_failed" = "Could not read files";
 "file_count_limit" = "Select between 1 and 1,024 files.";
-"file_size_limit" = "Select individual files (no folders), up to 4 GB in total.";
+"file_size_limit" = "Select up to 4 GB of files in total.";
 "not_enough_space" = "Not enough free space.";
 "file_changed" = "The file size changed while copying.";
 "ok" = "OK";

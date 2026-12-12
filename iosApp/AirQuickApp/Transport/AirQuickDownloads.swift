@@ -19,6 +19,47 @@ enum AirQuickDownloads {
         return destination
     }
 
+    // Only expose the original folder once every payload has been committed.
+    // A mixed batch keeps its transfer directory. Never merge or overwrite
+    // an existing folder, even if two transfers finish at the same time.
+    static func publishFolder(_ urls: [URL], in batch: URL) -> [URL] {
+        let base = batch.standardizedFileURL
+        let prefix = base.path + "/"
+        var children: [String] = []
+        var common: String?
+        for url in urls {
+            let path = url.standardizedFileURL.path
+            guard url.isFileURL, path.hasPrefix(prefix) else { return urls }
+            let relative = path.dropFirst(prefix.count)
+            guard let slash = relative.firstIndex(of: "/") else { return urls }
+            let top = String(relative[..<slash])
+            guard !top.isEmpty, top != ".", top != "..", common == nil || common == top else { return urls }
+            common = top
+            children.append(String(relative[relative.index(after: slash)...]))
+        }
+        guard let folder = common else { return urls }
+        let root = base.deletingLastPathComponent()
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC
+        let parent = open(root.path, flags)
+        guard parent >= 0 else { return urls }
+        defer { close(parent) }
+        let source = openat(parent, base.lastPathComponent, flags)
+        guard source >= 0 else { return urls }
+        defer { close(source) }
+        var info = stat()
+        guard fstatat(source, folder, &info, AT_SYMLINK_NOFOLLOW) == 0, info.st_mode & S_IFMT == S_IFDIR else { return urls }
+        for number in 0...1024 {
+            let name = number == 0 ? folder : "\(folder) (\(number))"
+            if renameatx_np(source, folder, parent, name, UInt32(RENAME_EXCL)) == 0 {
+                _ = unlinkat(parent, base.lastPathComponent, AT_REMOVEDIR)
+                let published = root.appendingPathComponent(name, isDirectory: true)
+                return children.map { published.appendingPathComponent($0, isDirectory: false) }
+            }
+            if errno != EEXIST { break }
+        }
+        return urls
+    }
+
     static func files(root: URL) throws -> [[String: Any]] {
         let manager = FileManager.default
         guard manager.fileExists(atPath: root.path) else { return [] }
@@ -41,7 +82,10 @@ enum AirQuickDownloads {
                 continue
             }
             guard values.isRegularFile == true else { continue }
-            files.append(["name": url.lastPathComponent, "url": url.absoluteString, "size": values.fileSize ?? 0])
+            let parts = url.pathComponents.dropFirst(root.pathComponents.count)
+            let parent = parts.dropLast().dropFirst(UUID(uuidString: parts.first ?? "") == nil ? 0 : 1)
+            files.append(["name": url.lastPathComponent, "parentFolder": parent.joined(separator: "/"),
+                          "url": url.absoluteString, "size": values.fileSize ?? 0])
         }
         if let traversalError { throw traversalError }
         return files.sorted { ($0["url"] as? String ?? "") < ($1["url"] as? String ?? "") }
