@@ -7,6 +7,11 @@ if [ ! -d AirQuickCore/Sources/AirQuickCore ]; then
 fi
 export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 21 2>/dev/null || printf %s "/Applications/Android Studio.app/Contents/jbr/Contents/Home")}"
 ./gradlew :shared:jvmTest
+if command -v node >/dev/null; then
+  node tests/test-safari-qr.cjs
+else
+  echo 'Safari QR content script tests skipped: Node.js is not installed' >&2
+fi
 ./AirQuickCore/scripts/prepare-nearby-sdk.sh --auto
 ./scripts/prepare-nearby-app.sh --auto
 python3 tests/test-p2p-build-audit.py

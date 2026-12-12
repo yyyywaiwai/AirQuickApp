@@ -5,8 +5,13 @@ final class AQNearbyBridge: NSObject {
     var qr: AQNearbyBridge? { self }
     var discoveredDevices: [[String: Any]] = []
     var qrStops = 0
-    func beginQRSend() -> String? { "https://quickshare.google/qrcode?r=abcd#key=fixture" }
-    func beginQRReceive(_ scanned: String) -> Bool { scanned == "fixture" }
+    let qrFixture = AQQRPairing.sender().urlString
+    var qrScans: [String] = []
+    func beginQRSend() -> String? { qrFixture }
+    func beginQRReceive(_ scanned: String) -> Bool {
+        qrScans.append(scanned)
+        return scanned == "fixture" || AQQRPairing.receiver(scanned: scanned) != nil
+    }
     func stopQR() { qrStops += 1 }
     var discoveries = 0
     var receivers = 0

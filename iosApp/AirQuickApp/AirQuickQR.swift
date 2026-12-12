@@ -7,6 +7,18 @@ enum AirQuickQRError: String, Error {
     case unavailable = "qr_unavailable"
 }
 
+// Accept only the validated Quick Share key passed by Safari, never an arbitrary URL.
+enum AirQuickQRLink {
+    private static let appPrefix = "airquickapp://qrcode#key="
+    private static let googlePrefix = "https://quickshare.google/qrcode#key="
+
+    static func quickShareURL(for link: String) -> String? {
+        guard link.utf8.count == appPrefix.utf8.count + 47, link.hasPrefix(appPrefix) else { return nil }
+        let value = googlePrefix + link.dropFirst(appPrefix.count)
+        return AQQRPairing.receiver(scanned: value) == nil ? nil : value
+    }
+}
+
 enum AirQuickQRImage {
     static func pngBase64(_ value: String) -> String? {
         let filter = CIFilter.qrCodeGenerator()
@@ -52,16 +64,31 @@ extension AirQuickQRImage {
 #if canImport(UIKit)
 @preconcurrency import AVFoundation
 import PhotosUI
+import Shared
 import UIKit
 import UniformTypeIdentifiers
+
+// AVFoundation owns the pixels; the surrounding screen is the same Material
+// Expressive Compose UI used by the app. UIKitView can resize without rotating
+// its hosting controller, so update orientation here as well.
+private final class QRPreview: UIView {
+    override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
+    var video: AVCaptureVideoPreviewLayer { layer as! AVCaptureVideoPreviewLayer }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        guard let orientation = window?.windowScene?.interfaceOrientation,
+              let rotation = AVCaptureVideoOrientation(rawValue: orientation.rawValue),
+              let connection = video.connection, connection.isVideoOrientationSupported else { return }
+        connection.videoOrientation = rotation
+    }
+}
 
 final class AirQuickQRScanner: UIViewController, AVCaptureMetadataOutputObjectsDelegate, PHPickerViewControllerDelegate {
     private let session = AVCaptureSession()
     private let queue = DispatchQueue(label: "AirQuickApp.qr.camera", qos: .userInitiated)
-    private lazy var previewLayer = AVCaptureVideoPreviewLayer(session: session)
-    private let preview = UIView()
-    private let instruction = UILabel()
-    private let photos = UIButton(type: .system)
+    private let preview = QRPreview()
+    private let state = QrScannerState()
     private var completion: ((Result<String?, AirQuickQRError>) -> Void)?
     private var scanning = false
 
@@ -73,64 +100,32 @@ final class AirQuickQRScanner: UIViewController, AVCaptureMetadataOutputObjectsD
         }
         let scanner = AirQuickQRScanner()
         scanner.completion = completion
-        let navigation = UINavigationController(rootViewController: scanner)
-        navigation.modalPresentationStyle = .fullScreen
-        controller.present(navigation, animated: true)
+        scanner.modalPresentationStyle = .fullScreen
+        controller.present(scanner, animated: true)
     }
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        title = NSLocalizedString("qr_scan_title", comment: "")
-        navigationItem.leftBarButtonItem = UIBarButtonItem(systemItem: .cancel, primaryAction: UIAction { [weak self] _ in
-            self?.finish(.success(nil))
-        })
-        view.backgroundColor = .systemBackground
-        preview.backgroundColor = .black
-        preview.layer.cornerRadius = 16
+        preview.isUserInteractionEnabled = false
+        preview.video.session = session
+        preview.video.videoGravity = .resizeAspectFill
+        preview.layer.cornerRadius = 36
         preview.clipsToBounds = true
-        previewLayer.videoGravity = .resizeAspectFill
-        preview.layer.addSublayer(previewLayer)
-        instruction.text = NSLocalizedString("qr_scan_hint", comment: "")
-        instruction.textAlignment = .center
-        instruction.font = .preferredFont(forTextStyle: .body)
-        instruction.adjustsFontForContentSizeCategory = true
-        instruction.numberOfLines = 0
-        instruction.setContentHuggingPriority(.defaultLow - 1, for: .vertical)
-
-        var config = UIButton.Configuration.tinted()
-        config.title = NSLocalizedString("qr_scan_photo", comment: "")
-        config.image = UIImage(systemName: "photo")
-        config.imagePadding = 8
-        config.buttonSize = .large
-        photos.configuration = config
-        photos.addTarget(self, action: #selector(pickPhoto), for: .touchUpInside)
-        let stack = UIStackView(arrangedSubviews: [preview, instruction, photos])
-        stack.axis = .vertical
-        stack.spacing = 16
-        stack.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(stack)
-        let frame = view.layoutMarginsGuide
-        NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: frame.topAnchor, constant: 8),
-            stack.bottomAnchor.constraint(equalTo: frame.bottomAnchor, constant: -8),
-            stack.leadingAnchor.constraint(equalTo: frame.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: frame.trailingAnchor),
-            photos.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
-        ])
-    }
-
-    override func viewDidLayoutSubviews() {
-        super.viewDidLayoutSubviews()
-        previewLayer.frame = preview.bounds
-        guard let orientation = view.window?.windowScene?.interfaceOrientation,
-              let video = AVCaptureVideoOrientation(rawValue: orientation.rawValue),
-              let connection = previewLayer.connection, connection.isVideoOrientationSupported else { return }
-        connection.videoOrientation = video
+        let screen = MainViewControllerKt.ScannerViewController(
+            state: state, preview: preview,
+            onClose: { [weak self] in self?.finish(.success(nil)) },
+            onPhoto: { [weak self] in self?.pickPhoto() }
+        )
+        addChild(screen)
+        screen.view.frame = view.bounds
+        screen.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(screen.view)
+        screen.didMove(toParent: self)
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
-        guard photos.isEnabled, !preview.isHidden, completion != nil else { return }
+        guard !state.loading, !state.cameraUnavailable, completion != nil else { return }
         scanning = true
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
@@ -155,9 +150,7 @@ final class AirQuickQRScanner: UIViewController, AVCaptureMetadataOutputObjectsD
     private func cameraUnavailable() {
         guard scanning else { return }
         scanning = false
-        preview.isHidden = true
-        instruction.text = NSLocalizedString("qr_scan_camera_off", comment: "")
-        UIAccessibility.post(notification: .announcement, argument: instruction.text)
+        state.cameraUnavailable = true
     }
 
     private func startCamera() {
@@ -190,7 +183,7 @@ final class AirQuickQRScanner: UIViewController, AVCaptureMetadataOutputObjectsD
             session.startRunning()
             let started = session.isRunning
             DispatchQueue.main.async {
-                if started { self.view.setNeedsLayout() } else { self.cameraUnavailable() }
+                if started { self.preview.setNeedsLayout() } else { self.cameraUnavailable() }
             }
         }
     }
@@ -205,7 +198,8 @@ final class AirQuickQRScanner: UIViewController, AVCaptureMetadataOutputObjectsD
         }
     }
 
-    @objc private func pickPhoto() {
+    private func pickPhoto() {
+        guard completion != nil, presentedViewController == nil, !state.loading else { return }
         scanning = false
         var config = PHPickerConfiguration()
         config.filter = .images
@@ -221,8 +215,7 @@ final class AirQuickQRScanner: UIViewController, AVCaptureMetadataOutputObjectsD
             picker.dismiss(animated: true)
             return
         }
-        photos.isEnabled = false
-        photos.configuration?.showsActivityIndicator = true
+        state.loading = true
         picker.dismiss(animated: true) { [weak self] in
             provider.loadFileRepresentation(forTypeIdentifier: UTType.image.identifier) { [weak self] url, _ in
                 let value = url.flatMap(AirQuickQRImage.scan)

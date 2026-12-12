@@ -96,6 +96,31 @@ targets:
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: '$(inherited) AIRQUICK_CONTROLS_EXTENSION'
         "EXCLUDED_ARCHS[sdk=iphonesimulator*]": x86_64
         TARGETED_DEVICE_FAMILY: '1,2'
+  AirQuickSafari:
+    type: app-extension
+    platform: iOS
+    sources:
+      - AirQuickSafari/SafariWebExtensionHandler.swift
+      - path: AirQuickSafari/manifest.json
+        buildPhase: resources
+      - path: AirQuickSafari/quickshare.js
+        buildPhase: resources
+      - path: AirQuickSafari/_locales
+        type: folder
+        buildPhase: resources
+      - path: AirQuickApp/Assets.xcassets/AppIconLegacy.appiconset/AppIcon-1024.png
+        buildPhase: resources
+    dependencies:
+      - sdk: SafariServices.framework
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yyyywaiwai.AirQuickApp.Safari
+        INFOPLIST_FILE: AirQuickSafari/Info.plist
+        CODE_SIGN_STYLE: Automatic
+        DEVELOPMENT_TEAM: FZ35ZF3CZV
+        SWIFT_VERSION: '5.0'
+        APPLICATION_EXTENSION_API_ONLY: YES
+        TARGETED_DEVICE_FAMILY: '1,2'
   AirQuickApp:
     type: application
     platform: iOS
@@ -105,6 +130,7 @@ targets:
     dependencies:
       - target: AirQuickShareExtension
       - target: AirQuickControls
+      - target: AirQuickSafari
       - sdk: BackgroundTasks.framework
       - sdk: NetworkExtension.framework
       - sdk: Photos.framework

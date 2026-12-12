@@ -1,4 +1,4 @@
 "NSLocalNetworkUsageDescription" = "Używa sieci lokalnej do wysyłania i odbierania plików przez wspólną sieć Wi-Fi lub sieć Wi-Fi utworzoną przez urządzenie z Androidem.";
 "NSBluetoothAlwaysUsageDescription" = "Używa Bluetooth do wyszukiwania urządzeń z Androidem w pobliżu i rozpoczynania połączenia przez Szybkie udostępnianie.";
 "NSPhotoLibraryAddUsageDescription" = "Używane wyłącznie do dodawania odebranych zdjęć i filmów do biblioteki zdjęć.";
-"NSCameraUsageDescription" = "Używa aparatu do skanowania kodu QR funkcji Szybkie udostępnianie na urządzeniu nadawcy.";
+"NSCameraUsageDescription" = "Aparat służy do skanowania kodów QR funkcji Szybkie udostępnianie.";

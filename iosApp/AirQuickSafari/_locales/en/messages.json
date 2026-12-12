@@ -1,0 +1,11 @@
+{
+  "summary": {
+    "message": "Open Quick Share QR codes in AirQuickApp."
+  },
+  "open": {
+    "message": "Open in AirQuickApp"
+  },
+  "close": {
+    "message": "Close"
+  }
+}

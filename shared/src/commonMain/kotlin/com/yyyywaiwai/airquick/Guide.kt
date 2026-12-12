@@ -192,6 +192,7 @@ internal fun HelpContent(deviceType: Int, modifier: Modifier = Modifier) {
         HelpSection(stringResource(Res.string.qr_title)) {
             BulletLine(stringResource(Res.string.help_qr_send))
             BulletLine(stringResource(Res.string.help_qr_receive))
+            BulletLine(stringResource(Res.string.help_qr_safari))
         }
         HelpSection(stringResource(Res.string.help_requirements)) {
             BulletLine(stringResource(Res.string.help_req_1))

@@ -172,12 +172,20 @@ QR コードを使わない場合は、転送の前に両方の端末に 4 桁�
 
 ### QR コードで共有
 
-送信側が QR コードを表示し、受信側が読み取ります。両方の端末を同じ Wi-Fi に接続しておくことをおすすめします。共有シートから送るには、両端末が同じ LAN で通信できる必要があります。
+両方の端末を同じ Wi-Fi に接続することをおすすめします。共有シートから送るには、両端末が同じ LAN で通信できる必要があります。
 
-- 送るときは、「送信」タブで送る内容を選ぶか、共有シートから AirQuickApp を開きます。「QR コードを表示」をタップし、相手がコードを読み取ったら、送信先の端末名を確認してタップします。
-- 受け取るときは、Android の Quick Share で QR コードを表示してもらい、AirQuickApp の「受信」タブで「QR コードを読み取る」をタップします。カメラで読み取るか、「写真から選択」でコードの画像を選びます。Android 側で送信先を聞かれたら、この iPhone / iPad を選んでもらいます。届いたリクエストの内容を確認して「承認する」をタップします。
+- **Android に送る**：「送信」で内容を選ぶか、共有シートから AirQuickApp を開きます。右上の QR アイコンをタップします。相手が読み取ったら、端末名を確認してタップします。
+- **アプリで受け取る**：「受信」の QR アイコンをタップし、相手のコードを読み取ります。「写真から選択」も使えます。Safari の拡張機能は不要です。
 
-QR コードを使うと 4 桁の確認コードの照合は不要ですが、AirQuickApp での受信には承認が必要です。2 分以内にペアリングできなかった場合は、新しいコードを表示してもう一度読み取ってください。
+#### 標準カメラで受け取る
+
+初回は「設定」→「アプリ」→「Safari」→「機能拡張」で「AirQuickApp QR」を有効にし、`quickshare.google` へのアクセスを許可します。iOS 16 / 17 では「設定」→「Safari」から進みます。
+
+「カメラ」で Android のコードを読み取り、リンクを Safari で開きます。「この送信者からファイルを受信できません」と表示されても、ページ下部の「AirQuickApp で開く」をタップできます。
+
+AirQuickApp で「受信を開始」をタップします。Android に送信先が表示されたら、この端末を選んでもらいます。
+
+4 桁の確認コードは不要ですが、受信には承認が必要です。内容を確認して「承認する」をタップします。2 分以内にペアリングできなければ、新しいコードを読み取ってください。
 
 ### ほかのアプリから送信
 
@@ -211,7 +219,7 @@ App Store 版はありません。Xcode でビルドし、自分の Apple Develo
 
 プロジェクトには作者の識別子が入っています。別の team で署名する場合、次のファイルを編集します。
 
-- `iosApp/project.yml` — `DEVELOPMENT_TEAM`（自分の team ID）と、`AirQuickApp` / `AirQuickShareExtension` 両 target の `PRODUCT_BUNDLE_IDENTIFIER`（Bundle ID は一意である必要があるため、`com.example.AirQuickApp`・`com.example.AirQuickApp.ShareExtension` のように自分のものに変えます）。
+- `iosApp/project.yml` — 各ターゲットの `DEVELOPMENT_TEAM` と `PRODUCT_BUNDLE_IDENTIFIER` を変更します。拡張機能の Bundle ID は本体の ID にそれぞれ `.ShareExtension`、`.Controls`、`.Safari` を付けます。
 - `iosApp/AirQuickApp/AirQuickApp.entitlements` と `iosApp/AirQuickShareExtension/AirQuickShareExtension.entitlements` — App Group の `group.com.yyyywaiwai.AirQuickApp` を自分のアカウントで登録した App Group に変えます。
 - `AirQuickCore/Sources/AirQuickCore/EndpointInfo.swift` — `AQAppGroupIdentifier` を同じ App Group に変えます。アプリと共有拡張はこの App Group を通じて設定を共有します。このファイルは `AirQuickCore` submodule の中にあります。
 

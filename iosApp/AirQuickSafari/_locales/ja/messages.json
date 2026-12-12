@@ -1,0 +1,11 @@
+{
+  "summary": {
+    "message": "Quick Share の QR コードを AirQuickApp で開きます。"
+  },
+  "open": {
+    "message": "AirQuickApp で開く"
+  },
+  "close": {
+    "message": "閉じる"
+  }
+}

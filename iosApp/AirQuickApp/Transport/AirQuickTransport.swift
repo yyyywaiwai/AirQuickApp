@@ -12,7 +12,12 @@ private func logTransport(_ message: String, type: OSLogType = .default) {
 /// Nearby transport. All calls and events are serialized on the main queue.
 public final class AirQuickTransport {
     public static let shared = AirQuickTransport()
-    public var onEvent: ((String) -> Void)?
+    public var onEvent: ((String) -> Void)? {
+        didSet {
+            // A launch URL may arrive before the Compose host has attached.
+            if let link = pendingQRLink { emit(["type": "qrLink", "id": link.id]) }
+        }
+    }
 
     private let bridge = AQNearbyBridge.shared
     private let defaults: UserDefaults
@@ -30,6 +35,7 @@ public final class AirQuickTransport {
     private enum QRMode: String { case send, receive }
     private var qrMode: QRMode?
     private var qrTimer: DispatchWorkItem?
+    private var pendingQRLink: (id: String, value: String, deadline: DispatchTime)?
     private var pendingConsent = Set<String>()
     private var sending = Set<String>()
     private var photoSaves = Set<String>()
@@ -105,6 +111,13 @@ public final class AirQuickTransport {
                 return
             }
             showQR(.send, image: image)
+        case "resolveQRLink":
+            guard let link = pendingQRLink, command.id == link.id, let accept = command.accept else { return }
+            clearQRLink()
+            guard accept else { return }
+            guard DispatchTime.now() < link.deadline else { error("qr_expired"); return }
+            guard receiverRunning, !suspended, qrMode == nil, sending.isEmpty else { error("qr_unavailable"); return }
+            scannedQR(.success(link.value))
         case "stopQR":
             stopQR()
         case "startDiscovery":
@@ -183,6 +196,34 @@ public final class AirQuickTransport {
         }
     }
 
+    // A link may come from any app. Do not advertise its token until the
+    // user confirms it, and never pass the key itself to navigation or logs.
+    func offerQRLink(_ url: URL) {
+        guard let value = AirQuickQRLink.quickShareURL(for: url.absoluteString) else {
+            error("qr_invalid")
+            return
+        }
+        guard qrMode == nil, pendingConsent.isEmpty, acceptedIncoming.isEmpty, sending.isEmpty else {
+            error("qr_unavailable")
+            return
+        }
+        let id = UUID().uuidString
+        let deadline = DispatchTime.now() + 120
+        pendingQRLink = (id, value, deadline)
+        emit(["type": "qrLink", "id": id])
+        DispatchQueue.main.asyncAfter(deadline: deadline) { [weak self] in
+            guard let self, self.pendingQRLink?.id == id else { return }
+            self.clearQRLink()
+            self.error("qr_expired")
+        }
+    }
+
+    private func clearQRLink() {
+        guard pendingQRLink != nil else { return }
+        pendingQRLink = nil
+        emit(["type": "qrLink", "id": ""])
+    }
+
     func scannedQR(_ result: Result<String?, AirQuickQRError>) {
         guard receiverRunning, !suspended, qrMode == nil else { return }
         switch result {
@@ -199,6 +240,7 @@ public final class AirQuickTransport {
     }
 
     private func showQR(_ mode: QRMode, image: String = "") {
+        clearQRLink()
         qrMode = mode
         let timer = DispatchWorkItem { [weak self] in
             guard let self, self.qrMode != nil else { return }
@@ -268,6 +310,7 @@ public final class AirQuickTransport {
             if state != "finished" { expiredTransfers.insert(key) }
         }
         if direction == "incoming" && state == "consent" {
+            clearQRLink()
             if qrMode == .receive { stopQR() }
             guard !suspended else { bridge.respond(to: id, accept: false, destination: nil); return }
             pendingConsent.insert(id)
@@ -352,6 +395,7 @@ public final class AirQuickTransport {
         guard suspended != value else { return }
         suspended = value
         if value {
+            clearQRLink()
             stopQR()
             for id in pendingConsent { bridge.respond(to: id, accept: false, destination: nil) }
             pendingConsent.removeAll()

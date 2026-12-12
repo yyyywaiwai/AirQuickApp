@@ -21,9 +21,3 @@
 "Opens AirQuickApp ready to receive files." = "Opens AirQuickApp ready to receive files.";
 "Send with AirQuickApp" = "Send with AirQuickApp";
 "Opens AirQuickApp on the Send screen." = "Opens AirQuickApp on the Send screen.";
-
-/* Quick Share QR scanner */
-"qr_scan_title" = "Scan QR Code";
-"qr_scan_hint" = "Point the camera at the Quick Share QR code on the sending device.";
-"qr_scan_photo" = "Choose from Photos";
-"qr_scan_camera_off" = "The camera is unavailable. Choose a photo of the QR code or allow camera access in Settings.";

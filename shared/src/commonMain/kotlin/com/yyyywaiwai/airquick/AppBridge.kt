@@ -59,6 +59,8 @@ class AppBridge(initialDeviceType: Int = 0) {
         private set
     internal var qrPairing by mutableStateOf<QrPairing?>(null)
         private set
+    internal var qrLinkId by mutableStateOf<String?>(null)
+        private set
     var selection by mutableStateOf(emptyList<SharedFile>())
         private set
     var selectedText by mutableStateOf("")
@@ -116,6 +118,10 @@ class AppBridge(initialDeviceType: Int = 0) {
                 val id = peer.string("id")
                 if (id.isBlank()) null else Peer(id, peer.string("name"), peer.number("type").toInt())
             }.distinctBy { it.id }.sortedWith(compareBy(Peer::name, Peer::id))
+            "qrLink" -> {
+                qrLinkId = event.string("id").takeIf { it.isNotBlank() }
+                if (qrLinkId != null) navigationRequest = NavigationRequest("receive", ++navigationSerial)
+            }
             "qr" -> {
                 // Each pairing gets a fresh, natively filtered device list. Never
                 // treat a previous discovery result as a scan of this code.
@@ -198,6 +204,14 @@ class AppBridge(initialDeviceType: Int = 0) {
     }
 
     fun command(action: String) = sendJson(buildJsonObject { put("action", action) })
+
+    internal fun resolveQRLink(id: String, accept: Boolean) {
+        if (id != qrLinkId || (accept && (onboarding || !receiving))) return
+        qrLinkId = null
+        sendJson(buildJsonObject {
+            put("action", "resolveQRLink"); put("id", id); put("accept", accept)
+        })
+    }
 
     internal fun stopQR() {
         if (qrPairing == null) return

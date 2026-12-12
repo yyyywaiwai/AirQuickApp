@@ -21,9 +21,3 @@
 "Opens AirQuickApp ready to receive files." = "打开 AirQuickApp 并等待接收文件。";
 "Send with AirQuickApp" = "用 AirQuickApp 发送";
 "Opens AirQuickApp on the Send screen." = "在发送界面打开 AirQuickApp。";
-
-/* Quick Share QR scanner */
-"qr_scan_title" = "扫描二维码";
-"qr_scan_hint" = "请将相机对准发送设备上显示的 Quick Share 二维码。";
-"qr_scan_photo" = "从照片中选取";
-"qr_scan_camera_off" = "相机不可用。请选择含有二维码的照片，或在“设置”中允许访问相机。";

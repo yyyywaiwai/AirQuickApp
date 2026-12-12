@@ -1,0 +1,11 @@
+{
+  "summary": {
+    "message": "在 AirQuickApp 中打开快速分享二维码。"
+  },
+  "open": {
+    "message": "在 AirQuickApp 中打开"
+  },
+  "close": {
+    "message": "关闭"
+  }
+}

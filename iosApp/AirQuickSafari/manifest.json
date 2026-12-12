@@ -1,0 +1,13 @@
+{
+  "manifest_version": 3,
+  "name": "AirQuickApp QR",
+  "description": "__MSG_summary__",
+  "default_locale": "en",
+  "version": "1.0.0",
+  "icons": { "1024": "AppIcon-1024.png" },
+  "content_scripts": [{
+    "matches": ["https://quickshare.google/qrcode*"],
+    "js": ["quickshare.js"],
+    "run_at": "document_idle"
+  }]
+}

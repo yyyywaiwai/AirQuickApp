@@ -28,7 +28,10 @@ struct AirQuickApp: App {
         signal(SIGPIPE, SIG_IGN)
     }
     var body: some Scene {
-        WindowGroup { ComposeScreen().ignoresSafeArea() }
+        WindowGroup { ComposeScreen().ignoresSafeArea()
+                .onOpenURL { url in
+                    if url.scheme == "airquickapp" { AirQuickTransport.shared.offerQRLink(url) }
+                } }
     }
 }
 

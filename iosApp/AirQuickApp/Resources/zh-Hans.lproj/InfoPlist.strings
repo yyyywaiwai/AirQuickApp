@@ -1,4 +1,4 @@
 "NSLocalNetworkUsageDescription" = "使用本地网络，通过同一 Wi-Fi 网络或 Android 设备的传输专用 Wi-Fi 收发文件。";
 "NSBluetoothAlwaysUsageDescription" = "使用蓝牙查找附近的 Android 设备并建立 Quick Share 连接。";
 "NSPhotoLibraryAddUsageDescription" = "仅用于将收到的照片和视频添加到照片图库。";
-"NSCameraUsageDescription" = "使用相机扫描发送设备上显示的 Quick Share 二维码。";
+"NSCameraUsageDescription" = "使用相机扫描快速分享二维码。";

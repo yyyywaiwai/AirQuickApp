@@ -172,12 +172,20 @@ On first launch the app shows a one-page introduction: how it works, how to conn
 
 ### Share by QR code
 
-The sender shows the code and the receiver scans it. For best results, connect both devices to the same Wi-Fi network. A shared LAN is required when sending from the share sheet.
+For best results, use the same Wi-Fi network on both devices. To send from the share sheet, both devices must be able to communicate over the same LAN.
 
-- **Send:** Choose what to send in **Send** or open AirQuickApp from the share sheet. Tap **Show QR code**. Once the other device scans it, check the device name and tap it to send.
-- **Receive:** On Android, display the Quick Share QR code. In AirQuickApp, tap **Receive → Scan QR code**. Scan it with the camera or tap **Choose from Photos** to select an image of the code. If prompted, have the sender select your device. Review the request and tap **Accept**.
+- **Send to Android:** Choose what to send in **Send** or open AirQuickApp from the share sheet. Tap the QR icon at the top right. After the recipient scans the code, check the device name and tap it to send.
+- **Receive in the app:** Tap the QR icon under **Receive**. Scan the code or tap **Choose from Photos**. No Safari extension is required.
 
-With QR pairing there is no 4-digit code to compare, but AirQuickApp still asks you to accept incoming transfers. If pairing times out after 2 minutes, show a new code and scan it again.
+#### Receive with the Camera app
+
+First, go to **Settings → Apps → Safari → Extensions**, enable **AirQuickApp QR** and allow access to `quickshare.google`. On iOS 16 or 17, start at **Settings → Safari**.
+
+Scan the Android code with Camera and open the link in Safari. Tap **Open in AirQuickApp** at the bottom, even if Google says you can’t receive files.
+
+Tap **Start receiving** in AirQuickApp. If Android asks for a recipient, have the sender choose this device.
+
+There’s no 4-digit code to compare. Review the request and tap **Accept** to start the transfer. If pairing times out after 2 minutes, scan a new code.
 
 ### Sending from other apps
 
@@ -211,7 +219,7 @@ There is no App Store release: build the app with Xcode and sign it with your ow
 
 The project files carry the author's identifiers. With a different Apple team you must edit:
 
-- `iosApp/project.yml` — `DEVELOPMENT_TEAM` (your team ID) and `PRODUCT_BUNDLE_IDENTIFIER` of the `AirQuickApp` and `AirQuickShareExtension` targets (bundle IDs are globally unique, so pick your own, e.g. `com.example.AirQuickApp` and `com.example.AirQuickApp.ShareExtension`).
+- `iosApp/project.yml` — set `DEVELOPMENT_TEAM` and `PRODUCT_BUNDLE_IDENTIFIER` for all targets. Append `.ShareExtension`, `.Controls`, and `.Safari` to the main app’s bundle ID for the respective extensions.
 - `iosApp/AirQuickApp/AirQuickApp.entitlements` and `iosApp/AirQuickShareExtension/AirQuickShareExtension.entitlements` — the App Group `group.com.yyyywaiwai.AirQuickApp` → an App Group registered under your account.
 - `AirQuickCore/Sources/AirQuickCore/EndpointInfo.swift` — `AQAppGroupIdentifier` → the same App Group. The app and the share extension share their settings through it. This file is in the `AirQuickCore` submodule.
 

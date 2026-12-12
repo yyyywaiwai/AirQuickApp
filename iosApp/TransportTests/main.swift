@@ -511,6 +511,7 @@ do {
     qrTransport.command(json: #"{"action":"startDiscovery"}"#)
     qrTransport.command(json: #"{"action":"startQRSend"}"#)
     check(qrEvents.last?["mode"] as? String == "send")
+    check(qrEvents.last?["iosImage"] == nil)
     let encoded = qrEvents.last!["image"] as! String
     check(encoded.count <= 131072)
     let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
@@ -547,4 +548,65 @@ do {
     check(AQNearbyBridge.shared.responses.last?.1 == false)
     qrTransport.command(json: #"{"action":"stopReceiving"}"#)
     print("QR image, pairing lifecycle, stale send and consent tests passed")
+}
+
+do {
+    let url = AQNearbyBridge.shared.qrFixture
+    // Safari forwards the key fragment, not the Google URL or its query.
+    let link = "airquickapp://qrcode#" + URLComponents(string: url)!.percentEncodedFragment!
+    let canonical = AirQuickQRLink.quickShareURL(for: link)!
+    check(link.hasPrefix("airquickapp://qrcode#key="))
+    check(AQQRPairing.receiver(scanned: url)?.advertisingToken == AQQRPairing.receiver(scanned: canonical)?.advertisingToken)
+    for invalid in [
+        url, link + "&url=anything", String(link.dropLast()),
+        link.replacingOccurrences(of: "qrcode#", with: "qrcode/?target=abc#"),
+        link.replacingOccurrences(of: "qrcode#", with: "x@qrcode#"),
+        link.replacingOccurrences(of: "qrcode#", with: "qrcode:123#"),
+        link.replacingOccurrences(of: "qrcode#", with: "qrcode.example#"),
+        "airquickapp://qrcode#key=AAAC" + String(repeating: "_", count: 43)
+    ] { check(AirQuickQRLink.quickShareURL(for: invalid) == nil) }
+
+    let receiver = AirQuickTransport(defaults: preferences, background: MockBackgroundExecution())
+    var incoming: [[String: Any]] = []
+    let before = AQNearbyBridge.shared.qrScans.count
+    let external = URL(string: link)!
+    // A cold launch queues a confirmation prompt, never an automatic pairing.
+    receiver.offerQRLink(external)
+    receiver.onEvent = { json in
+        check(!json.contains("#key="))
+        incoming.append(try! JSONSerialization.jsonObject(with: Data(json.utf8)) as! [String: Any])
+    }
+    check(incoming.last?["type"] as? String == "qrLink")
+    let first = incoming.last!["id"] as! String
+    receiver.command(json: #"{"action":"startReceiving"}"#)
+    func resolve(_ id: String, _ accept: Bool) {
+        receiver.command(json: #"{"action":"resolveQRLink","id":"\#(id)","accept":\#(accept)}"#)
+    }
+    receiver.offerQRLink(external)
+    let second = incoming.last!["id"] as! String
+    check(first != second)
+    resolve(first, true)
+    resolve(second, false)
+    resolve(second, true)
+    receiver.offerQRLink(external)
+    let third = incoming.last!["id"] as! String
+    receiver.setSuspended(true)
+    receiver.setSuspended(false)
+    resolve(third, true)
+    check(AQNearbyBridge.shared.qrScans.count == before)
+    receiver.offerQRLink(external)
+    let fourth = incoming.last!["id"] as! String
+    resolve(fourth, true)
+    resolve(fourth, true)
+    check(AQNearbyBridge.shared.qrScans.count == before + 1)
+    check(AQNearbyBridge.shared.qrScans.last == canonical)
+    check(incoming.last?["mode"] as? String == "receive")
+    receiver.command(json: #"{"action":"stopQR"}"#)
+    receiver.scannedQR(.success(link))
+    check(incoming.last?["code"] as? String == "qr_invalid")
+    receiver.scannedQR(.success(url))
+    check(AQNearbyBridge.shared.qrScans.last == url)
+    check(AQNearbyBridge.shared.qrScans.count == before + 3)
+    receiver.command(json: #"{"action":"stopReceiving"}"#)
+    print("Safari QR handoff, cold launch, stale prompts, suspension and explicit pairing passed")
 }

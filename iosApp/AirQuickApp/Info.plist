@@ -11,10 +11,14 @@
   <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
   <key>CFBundleShortVersionString</key><string>1.0.0</string>
   <key>CFBundleVersion</key><string>14</string>
+  <key>CFBundleURLTypes</key><array><dict>
+    <key>CFBundleURLName</key><string>com.yyyywaiwai.AirQuickApp.qr</string>
+    <key>CFBundleURLSchemes</key><array><string>airquickapp</string></array>
+  </dict></array>
   <key>LSRequiresIPhoneOS</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Uses the local network to send and receive files over a shared Wi-Fi network or the Android device’s transfer Wi-Fi.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Uses Bluetooth to find nearby Android devices and start a Quick Share connection.</string>
-  <key>NSCameraUsageDescription</key><string>Uses the camera to scan a Quick Share QR code on the sending device.</string>
+  <key>NSCameraUsageDescription</key><string>Use the camera to scan Quick Share QR codes.</string>
   <key>NSPhotoLibraryAddUsageDescription</key><string>Used only to add received photos and videos to your photo library.</string>
   <key>NSBonjourServices</key><array><string>_FC9F5ED42C8A._tcp</string></array>
   <key>UIBackgroundModes</key><array><string>processing</string></array>

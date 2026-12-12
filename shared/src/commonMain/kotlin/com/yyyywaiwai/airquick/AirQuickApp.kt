@@ -53,7 +53,7 @@ import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.pluralStringResource
 
-private val LightColors = lightColorScheme(
+internal val LightColors = lightColorScheme(
     primary = Color(0xFF57598E), onPrimary = Color.White,
     primaryContainer = Color(0xFFE1E0FC), onPrimaryContainer = Color(0xFF221E59),
     secondaryContainer = Color(0xFFE1E0FC),
@@ -64,7 +64,7 @@ private val LightColors = lightColorScheme(
     error = Color(0xFFD85140), onError = Color.White,
     errorContainer = Color(0xFFFFDAD6), onErrorContainer = Color(0xFF410002),
 )
-private val DarkColors = darkColorScheme(
+internal val DarkColors = darkColorScheme(
     primary = Color(0xFFC1C1FF), onPrimary = Color(0xFF292B5C),
     primaryContainer = Color(0xFF414375), onPrimaryContainer = Color(0xFFE1E0FF),
     secondaryContainer = Color(0xFF414375),
@@ -244,6 +244,22 @@ fun AirQuickShareScreen(bridge: AppBridge, onClose: () -> Unit) {
 @Composable
 private fun AppDialogs(bridge: AppBridge, help: Boolean, onDismissHelp: () -> Unit) {
     (bridge.qrPairing as? QrPairing.Send)?.let { QrSendDialog(bridge, it) }
+    if (!bridge.onboarding && bridge.error == null) bridge.qrLinkId?.let { id ->
+        AlertDialog(
+            onDismissRequest = { bridge.resolveQRLink(id, false) },
+            icon = { QIcon("qr", null, 32, MaterialTheme.colorScheme.primary) },
+            title = { Text(stringResource(Res.string.qr_link_title)) },
+            text = { Text(stringResource(Res.string.qr_link_hint)) },
+            confirmButton = {
+                Button(onClick = { bridge.resolveQRLink(id, true) }, enabled = bridge.receiving) {
+                    Text(stringResource(Res.string.qr_link_start))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { bridge.resolveQRLink(id, false) }) { Text(stringResource(Res.string.cancel)) }
+            },
+        )
+    }
     bridge.error?.let { message ->
         AlertDialog(
             onDismissRequest = { bridge.clearError() },
@@ -276,10 +292,19 @@ private fun decodeBitmap(encoded: String, maxSize: Int): ImageBitmap? = runCatch
 
 @Composable
 private fun QrAction(label: String, onClick: () -> Unit) {
-    FilledTonalButton(onClick = onClick) {
-        QIcon("qr", null, 20, LocalContentColor.current)
-        Spacer(Modifier.width(8.dp))
-        Text(label)
+    Box(Modifier.fillMaxWidth().padding(top = 6.dp, end = 10.dp), contentAlignment = Alignment.TopEnd) {
+        // Keep the compact Quick Share silhouette inside a 48 dp touch target.
+        Surface(
+            onClick = onClick,
+            modifier = Modifier.width(58.dp).semantics { role = Role.Button; contentDescription = label },
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+        ) {
+            Box(Modifier.height(40.dp), contentAlignment = Alignment.Center) {
+                QIcon("qr", null, 22, LocalContentColor.current)
+            }
+        }
     }
 }
 
@@ -345,19 +370,21 @@ private fun ReceiveContent(bridge: AppBridge, openDownloads: () -> Unit) {
         val transfer = id?.let { lastIncomingById[it] }
         if (transfer != null) IncomingCard(transfer, bridge, openDownloads)
         else Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+            val qrWaiting = bridge.qrPairing == QrPairing.Receive
+            if (!qrWaiting && bridge.transfers.none { !it.terminal }) {
+                QrAction(stringResource(Res.string.qr_scan)) { bridge.command("scanQR") }
+            }
             Column(Modifier.padding(24.dp).heightIn(min = 120.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
                 ReceiveReadyMark(bridge.receiving)
                 Spacer(Modifier.height(12.dp))
-                val qrWaiting = bridge.qrPairing == QrPairing.Receive
                 Text(stringResource(when {
                     qrWaiting -> Res.string.qr_waiting
                     bridge.receiving -> Res.string.waiting_to_receive
                     else -> Res.string.preparing_to_receive
                 }), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
-                Spacer(Modifier.height(12.dp))
-                if (qrWaiting) OutlinedButton(onClick = bridge::stopQR) { Text(stringResource(Res.string.cancel)) }
-                else if (bridge.transfers.none { !it.terminal }) {
-                    QrAction(stringResource(Res.string.qr_scan)) { bridge.command("scanQR") }
+                if (qrWaiting) {
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = bridge::stopQR) { Text(stringResource(Res.string.cancel)) }
                 }
             }
         }
@@ -575,15 +602,12 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
     Spacer(Modifier.height(24.dp))
     SectionLabel(stringResource(Res.string.send_to_nearby))
     Surface(shape = RoundedCornerShape(32.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().animateContentSize(aqSpatial())) {
-        Column(Modifier.padding(16.dp)) {
+        val showQR = bridge.hasSelection && bridge.transfers.none { !it.terminal }
+        if (showQR) QrAction(stringResource(Res.string.qr_show)) { bridge.command("startQRSend") }
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 16.dp, top = if (showQR) 54.dp else 16.dp)) {
             val peers = bridge.sendPeers
             val outgoing = bridge.transfers.lastOrNull { it.direction == "outgoing" }
             val busy = bridge.transfers.any { it.direction == "outgoing" && !it.terminal }
-            if (bridge.hasSelection && bridge.transfers.none { !it.terminal }) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    QrAction(stringResource(Res.string.qr_show)) { bridge.command("startQRSend") }
-                }
-            }
             val shownPeerIds = remember { mutableSetOf<String>() }
             val peersSwap = aqFadeSwap()
             AnimatedContent(targetState = peers.isEmpty(), transitionSpec = { peersSwap }, label = "peers") { noPeers ->

@@ -105,12 +105,17 @@ class UiFixtureTest {
                 bridge.selectText("fixture")
                 bridge.update("""{"type":"devices","devices":[{"id":"unrelated","name":"Other"}]}""")
                 render()
+                val action = nodes().first { "QR コードを表示" in it.labels() }
+                assertTrue(action.boundsInWindow.left > 375f * 0.7f)
+                assertTrue(action.boundsInWindow.width in 48f..64f)
                 tap("QR コードを表示")
                 assertEquals("""{"action":"startQRSend"}""", commands.last())
                 bridge.update("""{"type":"qr","mode":"send","image":"$encoded"}""")
                 render()
                 assertTrue(nodes().none { "Other に送信" in it.labels() })
-                val code = nodes().first { "QR コードで共有" in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+                assertTrue(nodes().none { "iPhone / iPad" in it.labels() || "Android" in it.labels() })
+                assertEquals(1, commands.count { "startQRSend" in it })
+                val code = nodes().single { "QR コードで共有" in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
                 assertTrue(code.boundsInWindow.width >= 200f && code.boundsInWindow.height >= 200f)
                 bridge.update("""{"type":"devices","devices":[{"id":"qr","name":"Pixel"}]}""")
                 render()
@@ -119,6 +124,86 @@ class UiFixtureTest {
                 assertTrue(commands.last().contains("\"qr\":true"))
                 assertTrue(commands.last().contains("\"deviceId\":\"qr\""))
                 assertTrue(nodes().none { "QR コードで共有" in it.labels() })
+            } finally { scene.close() }
+        }
+    }
+
+    @Test
+    fun cameraLinkNavigatesButWaitsForConfirmation() {
+        val bridge = AppBridge()
+        val commands = mutableListOf<String>()
+        bridge.onCommand = { commands.add(it) }
+        val scene = ImageComposeScene(390, 844, density = Density(1f)) { AirQuickApp(bridge) }
+        try {
+            var frame = 0L
+            fun render() { repeat(4) { frame += 1_000_000_000L; scene.render(frame) } }
+            fun tap(label: String) {
+                val point = scene.semanticsOwners.flatMap { it.rootSemanticsNode.nodes() }.first { label in it.labels() }.boundsInWindow.center
+                scene.sendPointerEvent(PointerEventType.Press, point)
+                scene.sendPointerEvent(PointerEventType.Release, point)
+                render()
+            }
+            render()
+            tap("送信")
+            bridge.update("""{"type":"qrLink","id":"first"}""")
+            render()
+            assertTrue(commands.last().contains("startReceiving"))
+            assertTrue(commands.none { "resolveQRLink" in it })
+            tap("キャンセル")
+            assertTrue(commands.last().contains(""""accept":false"""))
+            bridge.update("""{"type":"status","receiving":true}""")
+            bridge.update("""{"type":"qrLink","id":"current"}""")
+            render()
+            bridge.resolveQRLink("first", true)
+            assertEquals("current", bridge.qrLinkId)
+            tap("受信を開始")
+            assertTrue(commands.last().contains(""""accept":true"""))
+            assertTrue(commands.last().contains(""""id":"current""""))
+            assertTrue(bridge.transfers.isEmpty())
+            assertTrue(commands.none { "respond" in it })
+        } finally { scene.close() }
+    }
+
+    @Test
+    fun scannerSupportsCameraFallbackPhotoAndCloseInBothOrientations() {
+        val output = File("../.build/issue-6-qr/scanner").apply { mkdirs() }
+        for (dark in listOf(false, true)) for ((width, height) in listOf(375 to 667, 667 to 375, 820 to 1180, 1180 to 820)) {
+            val state = QrScannerState()
+            var photos = 0
+            var closed = false
+            val scene = ImageComposeScene(width, height, density = Density(1f)) {
+                CompositionLocalProvider(LocalSystemTheme provides if (dark) SystemTheme.Dark else SystemTheme.Light) {
+                    QrScannerScreen(state, { closed = true }, { photos++ }) {}
+                }
+            }
+            try {
+                var frame = 0L
+                fun render() { repeat(3) { frame += 1_000_000_000L; scene.render(frame) } }
+                fun nodes() = scene.semanticsOwners.flatMap { it.rootSemanticsNode.nodes() }
+                fun tap(label: String) {
+                    val bounds = nodes().first { label in it.labels() }.boundsInWindow
+                    assertTrue(bounds.height > 0 && bounds.top >= 0 && bounds.bottom <= height.toFloat())
+                    scene.sendPointerEvent(PointerEventType.Press, bounds.center)
+                    scene.sendPointerEvent(PointerEventType.Release, bounds.center)
+                    render()
+                }
+                render()
+                val theme = if (dark) "dark" else "light"
+                File(output, "$theme-$width.png").writeBytes(scene.render(frame).encodeToData()!!.bytes)
+                tap("写真から選択")
+                assertEquals(1, photos)
+                state.cameraUnavailable = true
+                render()
+                assertTrue(nodes().any { n -> n.labels().any { "カメラを使用できません" in it } })
+                File(output, "$theme-$width-fallback.png").writeBytes(scene.render(frame).encodeToData()!!.bytes)
+                tap("写真から選択")
+                assertEquals(2, photos)
+                state.loading = true
+                render()
+                tap("写真から選択")
+                assertEquals(2, photos)
+                tap("閉じる")
+                assertTrue(closed)
             } finally { scene.close() }
         }
     }
@@ -140,6 +225,8 @@ class UiFixtureTest {
                 render()
             }
             render()
+            val scan = nodes().first { "QR コードを読み取る" in it.labels() }
+            assertTrue(scan.boundsInWindow.left > 390f * 0.7f)
             tap("QR コードを読み取る")
             assertEquals("""{"action":"scanQR"}""", commands.last())
             bridge.update("""{"type":"qr","mode":"receive"}""")
