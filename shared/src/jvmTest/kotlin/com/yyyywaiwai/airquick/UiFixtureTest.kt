@@ -17,6 +17,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.Density
 import java.io.File
+import java.io.ByteArrayOutputStream
+import java.awt.image.BufferedImage
+import java.util.Base64
 import java.util.Locale
 import kotlin.test.BeforeTest
 import kotlin.test.AfterTest
@@ -64,6 +67,98 @@ class UiFixtureTest {
                 tap("写真・動画を選択")
                 assertTrue(commands.last().contains("selectPhotos"))
             }
+        } finally { scene.close() }
+    }
+
+    @Test
+    fun qrSendShowsOnlyMatchedPeersAndNeedsTapFromAppAndShareSheet() {
+        val image = BufferedImage(512, 512, BufferedImage.TYPE_INT_RGB)
+        image.createGraphics().apply {
+            color = java.awt.Color.WHITE
+            fillRect(128, 128, 256, 256)
+            dispose()
+        }
+        val encoded = ByteArrayOutputStream().use {
+            ImageIO.write(image, "png", it)
+            Base64.getEncoder().encodeToString(it.toByteArray())
+        }
+        for (share in listOf(false, true)) {
+            val bridge = AppBridge()
+            val commands = mutableListOf<String>()
+            bridge.onCommand = { commands += it }
+            val scene = ImageComposeScene(375, 667, density = Density(1f)) {
+                if (share) AirQuickShareScreen(bridge) {} else AirQuickApp(bridge)
+            }
+            try {
+                var frame = 0L
+                fun render() { repeat(4) { frame += 1_000_000_000L; scene.render(frame) } }
+                fun nodes() = scene.semanticsOwners.flatMap { it.rootSemanticsNode.nodes() }
+                fun tap(label: String) {
+                    val point = nodes().first { label in it.labels() }.boundsInWindow.center
+                    scene.sendPointerEvent(PointerEventType.Press, point)
+                    scene.sendPointerEvent(PointerEventType.Release, point)
+                    render()
+                }
+                render()
+                if (!share) tap("送信")
+                assertTrue(nodes().none { "QR コードを表示" in it.labels() })
+                bridge.selectText("fixture")
+                bridge.update("""{"type":"devices","devices":[{"id":"unrelated","name":"Other"}]}""")
+                render()
+                tap("QR コードを表示")
+                assertEquals("""{"action":"startQRSend"}""", commands.last())
+                bridge.update("""{"type":"qr","mode":"send","image":"$encoded"}""")
+                render()
+                assertTrue(nodes().none { "Other に送信" in it.labels() })
+                val code = nodes().first { "QR コードで共有" in it.config.getOrNull(SemanticsProperties.ContentDescription).orEmpty() }
+                assertTrue(code.boundsInWindow.width >= 200f && code.boundsInWindow.height >= 200f)
+                bridge.update("""{"type":"devices","devices":[{"id":"qr","name":"Pixel"}]}""")
+                render()
+                assertTrue(bridge.transfers.isEmpty())
+                tap("Pixel に送信")
+                assertTrue(commands.last().contains("\"qr\":true"))
+                assertTrue(commands.last().contains("\"deviceId\":\"qr\""))
+                assertTrue(nodes().none { "QR コードで共有" in it.labels() })
+            } finally { scene.close() }
+        }
+    }
+
+    @Test
+    fun qrScanWaitCancelsOnTabSwitchAndConsentSkipsOnlyPin() {
+        val bridge = AppBridge()
+        val commands = mutableListOf<String>()
+        bridge.onCommand = { commands += it }
+        val scene = ImageComposeScene(390, 844, density = Density(1f)) { AirQuickApp(bridge) }
+        try {
+            var frame = 0L
+            fun render() { repeat(4) { frame += 1_000_000_000L; scene.render(frame) } }
+            fun nodes() = scene.semanticsOwners.flatMap { it.rootSemanticsNode.nodes() }
+            fun tap(label: String) {
+                val point = nodes().first { label in it.labels() }.boundsInWindow.center
+                scene.sendPointerEvent(PointerEventType.Press, point)
+                scene.sendPointerEvent(PointerEventType.Release, point)
+                render()
+            }
+            render()
+            tap("QR コードを読み取る")
+            assertEquals("""{"action":"scanQR"}""", commands.last())
+            bridge.update("""{"type":"qr","mode":"receive"}""")
+            render()
+            assertTrue(nodes().any { "キャンセル" in it.labels() })
+            tap("送信")
+            assertTrue(commands.indexOf("""{"action":"stopQR"}""") in 0 until commands.indexOf("""{"action":"startDiscovery"}"""))
+            tap("受信")
+            tap("QR コードを読み取る")
+            bridge.update("""{"type":"qr","mode":"receive"}""")
+            render()
+            bridge.update("""{"type":"qr","mode":"off"}""")
+            bridge.update("""{"type":"transfer","id":"qr","direction":"incoming","state":"consent","pin":""}""")
+            render()
+            assertTrue(nodes().none { node -> node.labels().any { "確認コード" in it } })
+            assertTrue(nodes().any { "承認しない" in it.labels() })
+            assertTrue(commands.none { it.contains("respond") })
+            tap("承認する")
+            assertTrue(commands.last().contains("\"accept\":true"))
         } finally { scene.close() }
     }
 
@@ -250,6 +345,11 @@ class UiFixtureTest {
                 tap("AirQuick")
                 assertTrue(nodes().any { it.labels().any { label -> label.contains("GNU AFFERO GENERAL PUBLIC LICENSE") } })
                 tap("AirQuick")
+                tap("QSProbe / Bada")
+                assertTrue(nodes().any { node -> node.labels().any {
+                    it.contains("https://github.com/jpgjm/QSProbe") && it.contains("GNU GENERAL PUBLIC LICENSE")
+                } })
+                tap("QSProbe / Bada")
                 assertTrue(nodes().any { "Compose Multiplatform / Material 3" in it.labels() })
                 assertTrue(nodes().any { "戻る" in it.labels() })
                 File(output, "${if (dark) "dark" else "light"}-${width}dp-licenses.png").writeBytes(scene.render(frame).encodeToData()!!.bytes)

@@ -2,6 +2,12 @@ import Foundation
 
 final class AQNearbyBridge: NSObject {
     static let shared = AQNearbyBridge()
+    var qr: AQNearbyBridge? { self }
+    var discoveredDevices: [[String: Any]] = []
+    var qrStops = 0
+    func beginQRSend() -> String? { "https://quickshare.google/qrcode?r=abcd#key=fixture" }
+    func beginQRReceive(_ scanned: String) -> Bool { scanned == "fixture" }
+    func stopQR() { qrStops += 1 }
     var discoveries = 0
     var receivers = 0
     var responses: [(String, Bool)] = []

@@ -6,7 +6,7 @@ English | [日本語](README.ja.md)
 
 AirQuickApp is a Quick Share compatible app for non-jailbroken iPhone and iPad: send and receive files, photos and videos with Android devices running Quick Share. The UI is Compose Multiplatform + Material 3 Expressive; transport, file handling and sounds are Swift, sharing the transport core with the [AirQuick](https://github.com/yyyywaiwai/AirQuickTweak) jailbreak tweak.
 
-This is not an official Google app. Google account integration and QR code sharing are not supported.
+You can pick a nearby device or [share by QR code](#share-by-qr-code). This is not an official Google app and does not support Google account integration.
 
 | Item | Value |
 |---|---|
@@ -70,7 +70,7 @@ We tested a share extension signed with that entitlement on an iPad Air M2 (iPad
 
 ### One transfer, step by step
 
-The diagram shows the app sending to an Android device. Receiving is the same exchange with the roles swapped: the Android device starts the connection and announces the files, and you accept in the app. In both directions it is the Android device that creates the transfer Wi-Fi and the iPhone or iPad that joins it.
+The diagram shows the app sending to an Android device without a QR code. Receiving is the same exchange with the roles swapped: the Android device starts the connection and announces the files, and you accept in the app. In both directions it is the Android device that creates the transfer Wi-Fi and the iPhone or iPad that joins it.
 
 ```mermaid
 sequenceDiagram
@@ -108,7 +108,7 @@ sequenceDiagram
 
 ### Which path is used
 
-The chart shows sending from the iPhone or iPad. When receiving, the Android device starts the connection, and the same two paths are used.
+The chart shows sending from the iPhone or iPad without a QR code. When receiving, the Android device starts the connection, and the same two paths are used.
 
 ```mermaid
 flowchart TD
@@ -148,7 +148,7 @@ Having the same network name (SSID) is not treated as being on the same LAN. Wha
 
 ### Confirmation code
 
-Before anything is transferred, both devices show a 4-digit confirmation code. Each device computes it on its own from the result of the UKEY2 key exchange, so two devices that exchanged keys with each other show the same code. If the other device shows a different code, the request on your screen did not come from that device: decline it. The code tells you which device is on the other end. It says nothing about how the file data is protected on the way.
+Unless you pair by QR code, both devices show a 4-digit confirmation code before the transfer. Each device computes it on its own from the result of the UKEY2 key exchange, so two devices that exchanged keys with each other show the same code. If the other device shows a different code, the request on your screen did not come from that device: decline it. The code tells you which device is on the other end. It says nothing about how the file data is protected on the way.
 
 ### In the background
 
@@ -160,6 +160,8 @@ When you accept, the app creates a new folder for that transfer under `Documents
 
 ## Usage
 
+### Pick a nearby device
+
 1. Turn on Bluetooth and Wi-Fi on both devices, and allow the app to use Bluetooth and the local network.
 2. On the receiving device, open **Receive**. For Android Quick Share, make the device discoverable to others.
 3. On the sending device, open **Send** → **Select files** or **Select photos and videos**, pick the items, then pick the destination device. For text, choose **Enter text**, type or paste it, tap **OK**, then pick the device.
@@ -167,6 +169,15 @@ When you accept, the app creates a new folder for that transfer under `Documents
 5. On the receiver, compare the confirmation codes shown on both devices and tap **Accept**. Received files open from Photos, the app's **Downloads**, or the Files app, depending on the destination.
 
 On first launch the app shows a one-page introduction: how it works, how to connect, and the share-sheet limitation. The "?" button in the top bar shows how the app works and what it requires.
+
+### Share by QR code
+
+The sender shows the code and the receiver scans it. For best results, connect both devices to the same Wi-Fi network. A shared LAN is required when sending from the share sheet.
+
+- **Send:** Choose what to send in **Send** or open AirQuickApp from the share sheet. Tap **Show QR code**. Once the other device scans it, check the device name and tap it to send.
+- **Receive:** On Android, display the Quick Share QR code. In AirQuickApp, tap **Receive → Scan QR code**. Scan it with the camera or tap **Choose from Photos** to select an image of the code. If prompted, have the sender select your device. Review the request and tap **Accept**.
+
+With QR pairing there is no 4-digit code to compare, but AirQuickApp still asks you to accept incoming transfers. If pairing times out after 2 minutes, show a new code and scan it again.
 
 ### Sending from other apps
 
@@ -249,5 +260,7 @@ DESTINATION='generic/platform=iOS' ./scripts/build.sh \
 ## License
 
 Original work in AirQuickApp is licensed under the [GNU Affero General Public License v3.0 (AGPL-3.0-only)](LICENSE). Third-party code and assets retain their respective licenses.
+
+AirQuickCore adapts QR pairing from [QSProbe](https://github.com/jpgjm/QSProbe) by jpgjm ([GPL-3.0-only](https://github.com/yyyywaiwai/AirQuickApp/issues/6#issuecomment-7561176166)). QSProbe credits [Bada](https://github.com/kyujin-cho/Bada) (GPL-3.0-or-later) for its QR sender and endpoint code.
 
 The in-app Settings → Licenses screen shows the AirQuick project license and the dependency notices, and [THIRD_PARTY_NOTICES.md](https://github.com/yyyywaiwai/AirQuickCore/blob/main/THIRD_PARTY_NOTICES.md) covers the transport core. Quick Share and AirDrop are trademarks of their respective owners; this project is not affiliated with Google or Apple.

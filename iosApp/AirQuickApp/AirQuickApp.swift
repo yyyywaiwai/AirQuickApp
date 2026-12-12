@@ -130,6 +130,14 @@ struct ComposeScreen: UIViewControllerRepresentable {
             switch type {
             case "onboardingSeen":
                 UserDefaults.standard.set(true, forKey: "AirQuickApp.onboardingSeen")
+            case "scanQR":
+                guard canSelect(), let controller else { return }
+                selectionPending = true
+                AirQuickQRScanner.present(from: controller) { [weak self] result in
+                    guard let self else { return }
+                    self.selectionPending = false
+                    AirQuickTransport.shared.scannedQR(result)
+                }
             case "selectFiles":
                 guard canSelect() else { return }
                 selectionPending = true

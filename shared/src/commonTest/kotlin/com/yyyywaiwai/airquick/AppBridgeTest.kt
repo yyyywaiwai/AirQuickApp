@@ -4,6 +4,57 @@ import kotlin.test.*
 import kotlinx.serialization.json.*
 
 class AppBridgeTest {
+    @Test fun qrSendRequiresExplicitChoiceFromCurrentScan() {
+        val bridge = AppBridge()
+        val commands = mutableListOf<String>()
+        bridge.onCommand = { commands.add(it) }
+        bridge.selectText("QR fixture")
+        val devices = """{"type":"devices","devices":[{"id":"peer","name":"Phone"}]}"""
+        val pairing = """{"type":"qr","mode":"send","image":"fixture"}"""
+        bridge.update(devices)
+        val peer = bridge.devices.single()
+        bridge.update(pairing)
+        val old = assertIs<QrPairing.Send>(bridge.qrPairing)
+        assertTrue(bridge.devices.isEmpty())
+        bridge.send(peer, old)
+        bridge.update(devices)
+        bridge.send(peer)
+        assertTrue(commands.isEmpty())
+        bridge.stopQR()
+        bridge.update(pairing)
+        bridge.update(devices)
+        bridge.send(peer, old)
+        assertEquals(listOf("""{"action":"stopQR"}"""), commands)
+        val current = assertIs<QrPairing.Send>(bridge.qrPairing)
+        bridge.send(peer, current)
+        bridge.send(peer, current)
+        bridge.stopQR()
+        assertNull(bridge.qrPairing)
+        assertEquals(2, commands.size)
+        val sent = Json.parseToJsonElement(commands.last()).jsonObject
+        assertEquals(true, sent["qr"]?.jsonPrimitive?.boolean)
+        assertEquals("peer", sent["deviceId"]?.jsonPrimitive?.content)
+        assertEquals("QR fixture", sent["text"]?.jsonPrimitive?.content)
+        assertFalse("image" in sent)
+    }
+
+    @Test fun qrExpiryDropsMatchesButNotSelection() {
+        val bridge = AppBridge()
+        val commands = mutableListOf<String>()
+        bridge.onCommand = { commands.add(it) }
+        bridge.selectText("QR fixture")
+        bridge.update("""{"type":"qr","mode":"send","image":"fixture"}""")
+        val current = assertIs<QrPairing.Send>(bridge.qrPairing)
+        bridge.update("""{"type":"devices","devices":[{"id":"peer","name":"Phone"}]}""")
+        val peer = bridge.devices.single()
+        bridge.update("""{"type":"qr","mode":"off"}""")
+        bridge.send(peer, current)
+        assertTrue(commands.isEmpty())
+        assertTrue(bridge.devices.isEmpty())
+        assertNull(bridge.qrPairing)
+        assertEquals("QR fixture", bridge.selectedText)
+    }
+
     @Test fun videoCanSendBeforePreviewAndLatePreviewsCannotReplaceSelection() {
         val bridge = AppBridge()
         val commands = mutableListOf<String>()
@@ -15,6 +66,7 @@ class AppBridgeTest {
         bridge.send(Peer("peer", "Xiaomi 14"))
         val command = Json.parseToJsonElement(commands.single()).jsonObject
         assertEquals("send", command["action"]?.jsonPrimitive?.content)
+        assertFalse("qr" in command)
         assertEquals("file:///sandbox/video.mp4", command["urls"]?.jsonArray?.single()?.jsonPrimitive?.content)
         bridge.update(preview)
         assertEquals("video-preview", bridge.selectionThumbnail)

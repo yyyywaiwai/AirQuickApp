@@ -9,3 +9,9 @@
 "background_transfer_title" = "Transfer AirQuickApp";
 "background_transfer_subtitle" = "Wysyłanie i odbieranie plików";
 "log_export_failed" = "Nie udało się wyeksportować logów";
+
+/* Quick Share QR scanner */
+"qr_scan_title" = "Zeskanuj kod QR";
+"qr_scan_hint" = "Skieruj aparat na kod QR funkcji Szybkie udostępnianie na urządzeniu nadawcy.";
+"qr_scan_photo" = "Wybierz ze Zdjęć";
+"qr_scan_camera_off" = "Aparat jest niedostępny. Wybierz zdjęcie kodu QR lub zezwól na dostęp do aparatu w Ustawieniach.";

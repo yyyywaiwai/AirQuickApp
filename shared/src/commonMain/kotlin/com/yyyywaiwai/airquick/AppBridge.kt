@@ -9,6 +9,10 @@ import kotlin.random.Random
 data class AppError(val code: String, val message: String = "")
 
 data class Peer(val id: String, val name: String, val type: Int = 0)
+internal sealed interface QrPairing {
+    class Send(val image: String) : QrPairing
+    data object Receive : QrPairing
+}
 data class LogEntry(val time: Long, val level: String, val category: String, val message: String, val timeText: String = "")
 data class SharedFile(val name: String, val url: String, val size: Long = 0)
 /** A screen requested from outside the UI, e.g. a Control Center control or a Shortcut. */
@@ -52,6 +56,8 @@ class AppBridge(initialDeviceType: Int = 0) {
     var discovering by mutableStateOf(false)
         private set
     var devices by mutableStateOf(emptyList<Peer>())
+        private set
+    internal var qrPairing by mutableStateOf<QrPairing?>(null)
         private set
     var selection by mutableStateOf(emptyList<SharedFile>())
         private set
@@ -110,6 +116,17 @@ class AppBridge(initialDeviceType: Int = 0) {
                 val id = peer.string("id")
                 if (id.isBlank()) null else Peer(id, peer.string("name"), peer.number("type").toInt())
             }.distinctBy { it.id }.sortedWith(compareBy(Peer::name, Peer::id))
+            "qr" -> {
+                // Each pairing gets a fresh, natively filtered device list. Never
+                // treat a previous discovery result as a scan of this code.
+                qrPairing = when (event.string("mode")) {
+                    "send" -> QrPairing.Send(event.string("image").takeIf { it.length <= 131072 }.orEmpty())
+                    "receive" -> QrPairing.Receive
+                    "off" -> null
+                    else -> return
+                }
+                devices = emptyList()
+            }
             "selection" -> {
                 selectedText = ""
                 selection = event.files("files")
@@ -182,6 +199,13 @@ class AppBridge(initialDeviceType: Int = 0) {
 
     fun command(action: String) = sendJson(buildJsonObject { put("action", action) })
 
+    internal fun stopQR() {
+        if (qrPairing == null) return
+        qrPairing = null
+        devices = emptyList()
+        command("stopQR")
+    }
+
     fun selectTab(receive: Boolean) {
         command(if (receive) "stopDiscovery" else "stopReceiving")
         command(if (receive) "startReceiving" else "startDiscovery")
@@ -191,7 +215,10 @@ class AppBridge(initialDeviceType: Int = 0) {
         if (navigationRequest == request) navigationRequest = null
     }
 
-    fun clearSelection() { selection = emptyList(); selectionThumbnail = ""; selectedText = "" }
+    fun clearSelection() {
+        if (qrPairing is QrPairing.Send) stopQR()
+        selection = emptyList(); selectionThumbnail = ""; selectedText = ""
+    }
 
     fun selectText(text: String) {
         sharePreparing = false
@@ -230,13 +257,22 @@ class AppBridge(initialDeviceType: Int = 0) {
     }
     fun dismissTransfer(id: String) { transfers = transfers.filterNot { it.id == id && it.terminal } }
 
-    fun send(peer: Peer) {
+    fun send(peer: Peer) = send(peer, null)
+
+    internal fun send(peer: Peer, pairing: QrPairing.Send?) {
+        // Do not let a delayed tap from a dismissed dialog fall back to a normal send.
+        if (pairing !== qrPairing || (pairing != null && peer !in devices)) return
         if (!hasSelection || transfers.any { !it.terminal && it.direction == "outgoing" }) return
+        if (pairing != null) {
+            qrPairing = null
+            devices = emptyList()
+        }
         val id = Random.nextLong().toULong().toString(16) + Random.nextLong().toULong().toString(16)
         transfers = transfers.filterNot { it.direction == "outgoing" && it.terminal } +
             Transfer(id, "outgoing", "connecting", peer.name, files = selection, peer = peer, thumbnail = selectionThumbnail)
         sendJson(buildJsonObject {
             put("action", "send"); put("id", id); put("deviceId", peer.id)
+            if (pairing != null) put("qr", true)
             if (selectedText.isNotEmpty()) put("text", selectedText)
             else putJsonArray("urls") { selection.forEach { add(it.url) } }
         })

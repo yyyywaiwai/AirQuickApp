@@ -34,6 +34,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.toComposeImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import org.jetbrains.skia.Image as SkiaImage
@@ -93,6 +94,7 @@ fun AirQuickApp(bridge: AppBridge) {
         bridge.consumeNavigation(request)
     }
     LaunchedEffect(tab, page, bridge.onboarding) {
+        bridge.stopQR()
         if (bridge.onboarding) return@LaunchedEffect
         if (page == "main") {
             when (tab) {
@@ -212,7 +214,7 @@ fun AirQuickShareScreen(bridge: AppBridge, onClose: () -> Unit) {
             Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                 Row(Modifier.fillMaxWidth().height(72.dp).padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
-                        onClick = onClose,
+                        onClick = { bridge.stopQR(); onClose() },
                         modifier = Modifier.size(40.dp).background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
                     ) { QIcon("close", stringResource(Res.string.close)) }
                     Text(
@@ -241,6 +243,7 @@ fun AirQuickShareScreen(bridge: AppBridge, onClose: () -> Unit) {
 
 @Composable
 private fun AppDialogs(bridge: AppBridge, help: Boolean, onDismissHelp: () -> Unit) {
+    (bridge.qrPairing as? QrPairing.Send)?.let { QrSendDialog(bridge, it) }
     bridge.error?.let { message ->
         AlertDialog(
             onDismissRequest = { bridge.clearError() },
@@ -260,14 +263,53 @@ private fun AppDialogs(bridge: AppBridge, help: Boolean, onDismissHelp: () -> Un
     }
 }
 
-internal fun decodeThumbnail(encoded: String): ImageBitmap? = runCatching {
+internal fun decodeThumbnail(encoded: String): ImageBitmap? = decodeBitmap(encoded, 256)
+
+private fun decodeBitmap(encoded: String, maxSize: Int): ImageBitmap? = runCatching {
     require(encoded.isNotEmpty() && encoded.length <= 131072)
     val image = SkiaImage.makeFromEncoded(Base64.decode(encoded))
     try {
-        require(image.width in 1..256 && image.height in 1..256)
+        require(image.width in 1..maxSize && image.height in 1..maxSize)
         image.toComposeImageBitmap()
     } finally { image.close() }
 }.getOrNull()
+
+@Composable
+private fun QrAction(label: String, onClick: () -> Unit) {
+    FilledTonalButton(onClick = onClick) {
+        QIcon("qr", null, 20, LocalContentColor.current)
+        Spacer(Modifier.width(8.dp))
+        Text(label)
+    }
+}
+
+@Composable
+private fun QrSendDialog(bridge: AppBridge, pairing: QrPairing.Send) {
+    val bitmap = remember(pairing) { decodeBitmap(pairing.image, 1024)?.takeIf { it.width == it.height } }
+    AlertDialog(
+        onDismissRequest = bridge::stopQR,
+        title = { Text(stringResource(Res.string.qr_title)) },
+        text = {
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (bitmap == null) Text(stringResource(Res.string.qr_unavailable))
+                else {
+                    Image(bitmap, contentDescription = stringResource(Res.string.qr_title),
+                        modifier = Modifier.size(252.dp).background(Color.White, RoundedCornerShape(16.dp)).padding(16.dp),
+                        contentScale = ContentScale.Fit, filterQuality = FilterQuality.None)
+                    Text(stringResource(if (bridge.devices.isEmpty()) Res.string.qr_instructions else Res.string.qr_choose),
+                        textAlign = TextAlign.Center)
+                    bridge.devices.forEach { peer ->
+                        Button(onClick = { bridge.send(peer, pairing) }, modifier = Modifier.fillMaxWidth()) {
+                            Text(stringResource(Res.string.qr_send_to, peer.name.ifBlank { stringResource(Res.string.nearby_device) }))
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = bridge::stopQR) { Text(stringResource(Res.string.cancel)) } },
+    )
+}
 
 @Composable
 private fun MediaPreview(encoded: String) {
@@ -306,7 +348,17 @@ private fun ReceiveContent(bridge: AppBridge, openDownloads: () -> Unit) {
             Column(Modifier.padding(24.dp).heightIn(min = 120.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.SpaceEvenly) {
                 ReceiveReadyMark(bridge.receiving)
                 Spacer(Modifier.height(12.dp))
-                Text(if (bridge.receiving) stringResource(Res.string.waiting_to_receive) else stringResource(Res.string.preparing_to_receive), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+                val qrWaiting = bridge.qrPairing == QrPairing.Receive
+                Text(stringResource(when {
+                    qrWaiting -> Res.string.qr_waiting
+                    bridge.receiving -> Res.string.waiting_to_receive
+                    else -> Res.string.preparing_to_receive
+                }), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp)
+                Spacer(Modifier.height(12.dp))
+                if (qrWaiting) OutlinedButton(onClick = bridge::stopQR) { Text(stringResource(Res.string.cancel)) }
+                else if (bridge.transfers.none { !it.terminal }) {
+                    QrAction(stringResource(Res.string.qr_scan)) { bridge.command("scanQR") }
+                }
             }
         }
     }
@@ -388,8 +440,10 @@ private fun IncomingCard(transfer: Transfer, bridge: AppBridge, openDownloads: (
                 when (group) {
                     "consent" -> Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
                         Spacer(Modifier.height(0.dp))
-                        if (transfer.pin.isNotBlank()) Text(stringResource(Res.string.confirmation_code, transfer.pin), fontSize = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
-                        Text(stringResource(Res.string.check_pin), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (transfer.pin.isNotBlank()) {
+                            Text(stringResource(Res.string.confirmation_code, transfer.pin), fontSize = 22.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.primary)
+                            Text(stringResource(Res.string.check_pin), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             OutlinedButton(onClick = { bridge.respond(transfer, false) }, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.decline)) }
                             Button(onClick = { bridge.respond(transfer, true) }, modifier = Modifier.weight(1f)) { Text(stringResource(Res.string.accept)) }
@@ -525,6 +579,11 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
             val peers = bridge.sendPeers
             val outgoing = bridge.transfers.lastOrNull { it.direction == "outgoing" }
             val busy = bridge.transfers.any { it.direction == "outgoing" && !it.terminal }
+            if (bridge.hasSelection && bridge.transfers.none { !it.terminal }) {
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    QrAction(stringResource(Res.string.qr_show)) { bridge.command("startQRSend") }
+                }
+            }
             val shownPeerIds = remember { mutableSetOf<String>() }
             val peersSwap = aqFadeSwap()
             AnimatedContent(targetState = peers.isEmpty(), transitionSpec = { peersSwap }, label = "peers") { noPeers ->
@@ -989,6 +1048,7 @@ private fun Licenses() {
 internal fun QIcon(kind: String, label: String?, size: Int = 24, color: Color = MaterialTheme.colorScheme.onSurface, modifier: Modifier = Modifier) {
     val resource = when (kind) {
         "share" -> Res.drawable.quick_share
+        "qr" -> Res.drawable.qs_qr
         "back" -> Res.drawable.qs_arrow_back
         "delete" -> Res.drawable.qs_delete
         "download" -> Res.drawable.qs_download_filled
@@ -1020,6 +1080,10 @@ internal fun QIcon(kind: String, label: String?, size: Int = 24, color: Color = 
 
 @Composable
 fun errorMessage(code: String): String = when (code) {
+    "qr_invalid" -> stringResource(Res.string.qr_invalid)
+    "qr_camera" -> stringResource(Res.string.qr_camera)
+    "qr_unavailable" -> stringResource(Res.string.qr_unavailable)
+    "qr_expired" -> stringResource(Res.string.qr_expired)
     "invalid_text" -> stringResource(Res.string.invalid_text)
     "background_expired" -> stringResource(Res.string.error_background_expired)
     "permission_denied" -> stringResource(Res.string.error_permission)

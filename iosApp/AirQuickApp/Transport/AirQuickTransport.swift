@@ -27,6 +27,9 @@ public final class AirQuickTransport {
     private var discoveryRunning = false
     private var receiverRunning = false
     private var suspended = false
+    private enum QRMode: String { case send, receive }
+    private var qrMode: QRMode?
+    private var qrTimer: DispatchWorkItem?
     private var pendingConsent = Set<String>()
     private var sending = Set<String>()
     private var photoSaves = Set<String>()
@@ -54,8 +57,10 @@ public final class AirQuickTransport {
         self.downloadsRootOverride = downloadsRoot
         background.onExpiration = { [weak self] in self?.backgroundExpired() }
         let center = NotificationCenter.default
-        observers.append(center.addObserver(forName: .init("AQDevicesChanged"), object: bridge, queue: .main) { [weak self] note in
-            self?.emit(["type": "devices", "devices": note.userInfo?["devices"] ?? []])
+        observers.append(center.addObserver(forName: .init("AQDevicesChanged"), object: bridge, queue: .main) { [weak self] _ in
+            // A notification queued before entering/leaving QR mode can carry a stale list.
+            guard let self else { return }
+            self.emit(["type": "devices", "devices": self.bridge.discoveredDevices])
         })
         observers.append(center.addObserver(forName: .init("AQTransferChanged"), object: bridge, queue: .main) { [weak self] note in
             self?.transferChanged(note.userInfo ?? [:])
@@ -90,11 +95,24 @@ public final class AirQuickTransport {
         }
         guard let command = AirQuickCommand.decode(json) else { error("invalid_command"); return }
         switch command.action {
+        case "startQRSend":
+            guard qrMode == nil else { return }
+            guard discoveryRunning, !suspended, sending.isEmpty,
+                  let url = bridge.qr?.beginQRSend() else { error("qr_unavailable"); return }
+            guard let image = AirQuickQRImage.pngBase64(url) else {
+                bridge.qr?.stopQR()
+                error("qr_unavailable")
+                return
+            }
+            showQR(.send, image: image)
+        case "stopQR":
+            stopQR()
         case "startDiscovery":
             discovering = true
             updateAvailability()
             status()
         case "stopDiscovery":
+            if qrMode == .send { stopQR() }
             discovering = false
             updateAvailability()
             status()
@@ -103,6 +121,7 @@ public final class AirQuickTransport {
             updateAvailability()
             status()
         case "stopReceiving":
+            if qrMode == .receive { stopQR() }
             receiving = false
             updateAvailability()
             status()
@@ -124,7 +143,13 @@ public final class AirQuickTransport {
         case "deleteAllDownloads":
             deleteAllDownloads()
         case "send":
+            // A late tap after expiry must never turn into a regular, unpaired send.
+            guard (command.qr == true) == (qrMode == .send) else {
+                failSend(command.id, code: "qr_expired")
+                return
+            }
             send(command)
+            if qrMode == .send { stopQR() }
         case "respond":
             guard AirQuickCommand.validID(command.id), let id = command.id,
                   let accept = command.accept, pendingConsent.remove(id) != nil else { error("invalid_consent"); return }
@@ -156,6 +181,42 @@ public final class AirQuickTransport {
         default:
             error("unknown_action")
         }
+    }
+
+    func scannedQR(_ result: Result<String?, AirQuickQRError>) {
+        guard receiverRunning, !suspended, qrMode == nil else { return }
+        switch result {
+        case .failure(let failure): error(failure.rawValue)
+        case .success(nil): return
+        case .success(let scanned?):
+            guard let qr = bridge.qr, pendingConsent.isEmpty, acceptedIncoming.isEmpty else {
+                error("qr_unavailable")
+                return
+            }
+            guard qr.beginQRReceive(scanned) else { error("qr_invalid"); return }
+            showQR(.receive)
+        }
+    }
+
+    private func showQR(_ mode: QRMode, image: String = "") {
+        qrMode = mode
+        let timer = DispatchWorkItem { [weak self] in
+            guard let self, self.qrMode != nil else { return }
+            self.stopQR()
+            self.error("qr_expired")
+        }
+        qrTimer = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 120, execute: timer)
+        emit(["type": "qr", "mode": mode.rawValue, "image": image])
+    }
+
+    private func stopQR() {
+        guard qrMode != nil else { return }
+        qrTimer?.cancel()
+        qrTimer = nil
+        qrMode = nil
+        bridge.qr?.stopQR()
+        emit(["type": "qr", "mode": "off"])
     }
 
     private func send(_ command: AirQuickCommand) {
@@ -207,6 +268,7 @@ public final class AirQuickTransport {
             if state != "finished" { expiredTransfers.insert(key) }
         }
         if direction == "incoming" && state == "consent" {
+            if qrMode == .receive { stopQR() }
             guard !suspended else { bridge.respond(to: id, accept: false, destination: nil); return }
             pendingConsent.insert(id)
         }
@@ -290,6 +352,7 @@ public final class AirQuickTransport {
         guard suspended != value else { return }
         suspended = value
         if value {
+            stopQR()
             for id in pendingConsent { bridge.respond(to: id, accept: false, destination: nil) }
             pendingConsent.removeAll()
             if !backgroundTransfers.isEmpty && !background.isRunning { backgroundExpired() }

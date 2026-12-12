@@ -4,6 +4,7 @@ struct AirQuickCommand: Decodable {
     let action: String
     let id: String?
     let deviceId: String?
+    let qr: Bool?
     let url: String?
     let urls: [String]?
     let text: String?

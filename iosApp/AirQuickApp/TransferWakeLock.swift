@@ -13,7 +13,13 @@ struct TransferWakeLock {
     }
 
     mutating func update(_ json: String) {
-        guard let object = Self.object(json), object["type"] as? String == "transfer",
+        guard let object = Self.object(json) else { return }
+        if object["type"] as? String == "qr" {
+            if ["send", "receive"].contains(object["mode"] as? String) { transfers.insert("qr") }
+            else { transfers.remove("qr") }
+            return
+        }
+        guard object["type"] as? String == "transfer",
               let direction = object["direction"] as? String, ["incoming", "outgoing"].contains(direction),
               let id = object["id"] as? String, !id.isEmpty,
               let state = object["state"] as? String else { return }

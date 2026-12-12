@@ -6,6 +6,17 @@ func event(_ direction: String, _ id: String, _ state: String) -> String {
 }
 lock.isActive = true
 assert(!lock.shouldKeepAwake)
+lock.update(#"{"type":"qr","mode":"send"}"#)
+assert(lock.shouldKeepAwake)
+lock.update(#"{"type":"qr","mode":"off"}"#)
+assert(!lock.shouldKeepAwake)
+lock.update(#"{"type":"qr","mode":"receive"}"#)
+assert(lock.shouldKeepAwake)
+lock.update(event("incoming", "qr", "consent"))
+lock.update(#"{"type":"qr","mode":"off"}"#)
+assert(lock.shouldKeepAwake)
+lock.update(event("incoming", "qr", "cancelled"))
+assert(!lock.shouldKeepAwake)
 lock.startOutgoing(#"{"action":"send","id":""}"#)
 assert(!lock.shouldKeepAwake)
 lock.startOutgoing(#"{"action":"send","id":"1"}"#)

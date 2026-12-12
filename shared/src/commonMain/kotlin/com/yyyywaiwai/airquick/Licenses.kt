@@ -831,6 +831,13 @@ For more information, please refer to <http://unlicense.org/>"""
 fun licenseNotices(): List<LicenseNotice> = listOf(
     LicenseNotice("AirQuick", "GNU Affero General Public License v3.0 (AGPL-3.0-only)",
         produceState("") { value = Res.readBytes("files/LICENSE").decodeToString() }.value),
+    LicenseNotice("QSProbe / Bada", "GNU General Public License v3.0 (GPL-3.0)",
+        "QR pairing adapted from QSProbe by jpgjm (GPL-3.0-only).\n" +
+        "https://github.com/jpgjm/QSProbe\n" +
+        "https://github.com/yyyywaiwai/AirQuickApp/issues/6#issuecomment-7561176166\n\n" +
+        "QSProbe’s QR sender and endpoint information are based on Bada (GPL-3.0-or-later).\n" +
+        "Copyright 2026 Bada contributors.\nhttps://github.com/kyujin-cho/Bada\n\n" +
+        produceState("") { value = Res.readBytes("files/GPL-3.0-only.txt").decodeToString() }.value),
     LicenseNotice("Compose Multiplatform / Material 3", "Apache License 2.0", apache2Text),
     LicenseNotice("AndroidX / JetBrains AndroidX", "Apache License 2.0", stringResource(Res.string.androidx_notice) + apache2Text),
     LicenseNotice("Kotlin / Kotlin Native runtime", "Apache License 2.0", apache2Text),

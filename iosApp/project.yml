@@ -24,6 +24,7 @@ targets:
       - path: AirQuickApp
         includes:
           - AirQuickSelection.swift
+          - AirQuickQR.swift
           - SoundEvents.swift
           - TransferWakeLock.swift
           - Transport/AirQuickCommand.swift

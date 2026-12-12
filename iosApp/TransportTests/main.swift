@@ -501,3 +501,50 @@ migratedDefaults.set("Updated iPhone", forKey: AQAppDeviceNameDefaultsKey)
 AQMigrateAppDefaults(from: legacyDefaults, to: migratedDefaults)
 check(migratedDefaults.string(forKey: AQAppDeviceNameDefaultsKey) == "Updated iPhone")
 print("App group defaults migration tests passed")
+
+do {
+    let qrTransport = AirQuickTransport(defaults: preferences, background: MockBackgroundExecution())
+    var qrEvents: [[String: Any]] = []
+    qrTransport.onEvent = { qrEvents.append(try! JSONSerialization.jsonObject(with: Data($0.utf8)) as! [String: Any]) }
+    qrTransport.command(json: #"{"action":"startQRSend"}"#)
+    check(qrEvents.last?["code"] as? String == "qr_unavailable")
+    qrTransport.command(json: #"{"action":"startDiscovery"}"#)
+    qrTransport.command(json: #"{"action":"startQRSend"}"#)
+    check(qrEvents.last?["mode"] as? String == "send")
+    let encoded = qrEvents.last!["image"] as! String
+    check(encoded.count <= 131072)
+    let temp = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".png")
+    defer { try? FileManager.default.removeItem(at: temp) }
+    try Data(base64Encoded: encoded)!.write(to: temp)
+    check(AirQuickQRImage.scan(temp) == AQNearbyBridge.shared.beginQRSend())
+    try Data("not an image".utf8).write(to: temp)
+    check(AirQuickQRImage.scan(temp) == nil)
+    let count = AQNearbyBridge.shared.sentTexts.count
+    qrTransport.command(json: #"{"action":"send","id":"stale","deviceId":"peer","text":"unpaired"}"#)
+    check(AQNearbyBridge.shared.sentTexts.count == count)
+    qrTransport.command(json: #"{"action":"send","id":"paired","deviceId":"peer","text":"pair","qr":true}"#)
+    check(AQNearbyBridge.shared.sentTexts.count == count + 1 && AQNearbyBridge.shared.sentTexts.last == "pair")
+    check(qrEvents.last?["mode"] as? String == "off")
+    qrTransport.command(json: #"{"action":"send","id":"expired","deviceId":"peer","text":"again","qr":true}"#)
+    check(AQNearbyBridge.shared.sentTexts.count == count + 1)
+    check(qrEvents.last?["error"] as? String == "qr_expired")
+    qrTransport.command(json: #"{"action":"stopDiscovery"}"#)
+    qrTransport.command(json: #"{"action":"startReceiving"}"#)
+    qrTransport.scannedQR(.success("not valid"))
+    check(qrEvents.last?["code"] as? String == "qr_invalid")
+    qrTransport.scannedQR(.success("fixture"))
+    check(qrEvents.last?["mode"] as? String == "receive")
+    qrTransport.setSuspended(true)
+    check(AQNearbyBridge.shared.qrStops == 2)
+    qrTransport.setSuspended(false)
+    qrTransport.scannedQR(.success("fixture"))
+    let responses = AQNearbyBridge.shared.responses.count
+    NotificationCenter.default.post(name: .init("AQTransferChanged"), object: AQNearbyBridge.shared,
+        userInfo: ["id": "qr-rx", "direction": "incoming", "state": "consent", "pin": ""])
+    check(AQNearbyBridge.shared.qrStops == 3 && AQNearbyBridge.shared.responses.count == responses)
+    check(qrEvents.last?["state"] as? String == "consent")
+    qrTransport.command(json: #"{"action":"respond","id":"qr-rx","accept":false}"#)
+    check(AQNearbyBridge.shared.responses.last?.1 == false)
+    qrTransport.command(json: #"{"action":"stopReceiving"}"#)
+    print("QR image, pairing lifecycle, stale send and consent tests passed")
+}
