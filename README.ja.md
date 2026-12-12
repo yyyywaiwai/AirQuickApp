@@ -4,13 +4,15 @@
 
 ![AirQuickApp](docs/images/header-expressive.png)
 
+[![App Storeからダウンロード](https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/ja-jp)](https://apps.apple.com/jp/app/airquickapp/id6831516280)
+
 AirQuickApp は、未脱獄の iPhone / iPad 向け Quick Share 互換アプリです。Android の Quick Share とファイルや写真・動画を送受信できます。画面は Compose Multiplatform + Material 3 Expressive、通信・ファイル操作・効果音は Swift で実装し、脱獄 tweak の [AirQuick](https://github.com/yyyywaiwai/AirQuickTweak) と同じ通信コアを使っています。
 
 近くの端末を一覧から選ぶほか、[QR コードで共有](#qr-コードで共有)することもできます。このアプリは Google の公式アプリではありません。Google アカウントとの連携には対応していません。
 
 | 項目 | 設定 |
 |---|---|
-| アプリ名 | AirQuickApp |
+| アプリ名 | AirQuickApp ([App Store](https://apps.apple.com/jp/app/airquickapp/id6831516280)) |
 | Bundle ID | `com.yyyywaiwai.AirQuickApp` |
 | iOS | 16.0 以降 |
 | バージョン | 1.0.0（build 14） |
