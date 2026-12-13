@@ -586,24 +586,17 @@ private fun SendContent(bridge: AppBridge, shareMode: Boolean = false) {
             }
             if (!shareMode) {
                 Spacer(Modifier.height(20.dp))
-                if (bridge.selection.isEmpty()) {
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        if (!bridge.hasSelection) {
-                            TextButton(onClick = { bridge.command("selectFolder") }) {
-                                Text(stringResource(Res.string.select_folder))
-                            }
-                        }
-                        TextButton(onClick = { draft = bridge.selectedText }) {
-                            Text(stringResource(if (bridge.hasSelection) Res.string.edit_text else Res.string.enter_text))
-                        }
-                    }
-                }
+                val pickerPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp)
                 Crossfade(targetState = !bridge.hasSelection, modifier = Modifier.fillMaxWidth(), animationSpec = aqEffects(), label = "actions") { noSelection ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End)) {
-                        if (noSelection) {
-                            Button(onClick = { bridge.command("selectPhotos") }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { QIcon("photo", null, 18, MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(2.dp)); Text(stringResource(Res.string.select_photos)) }
-                            Button(onClick = { bridge.command("selectFiles") }, contentPadding = PaddingValues(horizontal = 4.dp, vertical = 8.dp)) { QIcon("file", null, 18, MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(2.dp)); Text(stringResource(Res.string.select_files)) }
-                        } else TextButton(onClick = { bridge.clearSelection() }) { QIcon("delete", null, 20, MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp)); Text(stringResource(Res.string.remove_files), fontSize = 16.sp) }
+                    if (noSelection) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { bridge.command("selectPhotos") }, modifier = Modifier.fillMaxWidth(), contentPadding = pickerPadding) { QIcon("photo", null, 18, MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(8.dp)); Text(stringResource(Res.string.select_photos)) }
+                            Button(onClick = { bridge.command("selectFiles") }, modifier = Modifier.fillMaxWidth(), contentPadding = pickerPadding) { QIcon("file", null, 18, MaterialTheme.colorScheme.onPrimary); Spacer(Modifier.width(8.dp)); Text(stringResource(Res.string.select_files)) }
+                            FilledTonalButton(onClick = { draft = bridge.selectedText }, modifier = Modifier.fillMaxWidth(), contentPadding = pickerPadding) { QIcon("text", null, 18, MaterialTheme.colorScheme.onSecondaryContainer); Spacer(Modifier.width(8.dp)); Text(stringResource(Res.string.enter_text)) }
+                        }
+                    } else Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End), verticalAlignment = Alignment.CenterVertically) {
+                        if (bridge.selection.isEmpty()) FilledTonalButton(onClick = { draft = bridge.selectedText }) { QIcon("text", null, 18, MaterialTheme.colorScheme.onSecondaryContainer); Spacer(Modifier.width(8.dp)); Text(stringResource(Res.string.edit_text)) }
+                        TextButton(onClick = { bridge.clearSelection() }) { QIcon("delete", null, 20, MaterialTheme.colorScheme.primary); Spacer(Modifier.width(8.dp)); Text(stringResource(Res.string.remove_files), fontSize = 16.sp) }
                     }
                 }
             }
@@ -1101,6 +1094,7 @@ internal fun QIcon(kind: String, label: String?, size: Int = 24, color: Color = 
         "laptop" -> Res.drawable.qs_laptop
         "file" -> Res.drawable.qs_description
         "photo" -> Res.drawable.qs_photo
+        "text" -> Res.drawable.qs_text_fields
         "check" -> Res.drawable.qs_check
         "chevron" -> Res.drawable.qs_chevron_right
         "up" -> Res.drawable.qs_expand_less

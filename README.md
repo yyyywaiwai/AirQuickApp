@@ -171,11 +171,11 @@ For other transfers, the app creates a new folder per transfer. By default, it a
 
 1. Turn on Bluetooth and Wi-Fi on both devices, and allow the app to use Bluetooth and the local network.
 2. On the receiving device, open **Receive**. For Android Quick Share, make the device discoverable to others.
-3. On the sending device, open **Send** → **Select files**, **Select folder** or **Select photos and videos**, pick the items, then pick the destination device. For text, choose **Enter text**, type or paste it, tap **OK**, then pick the device.
+3. On the sending device, open **Send** → **Select files** or **Select from Photos**, pick the items, then pick the destination device. For text, choose **Enter text**, type or paste it, tap **OK**, then pick the device.
 4. If iOS asks to join the Android device's transfer network, allow it as needed. This OS prompt is separate from accepting the received files.
 5. On the receiver, compare the confirmation codes shown on both devices and tap **Accept**. Received files open from Photos, the app's **Downloads**, or the Files app, depending on the destination.
 
-**Select folder** sends up to 1,024 files (4 GiB total) across all subfolders. Hidden files and empty folders are skipped. Folders containing symbolic links are rejected.
+Folders can also be picked from **Select files**. A folder sends up to 1,024 files (4 GiB total) across all subfolders. Hidden files and empty folders are skipped. Folders containing symbolic links are rejected.
 
 On first launch the app shows a one-page introduction: how it works, how to connect, and the share-sheet limitation. The "?" button in the top bar shows how the app works and what it requires.
 
@@ -204,7 +204,7 @@ The share extension cannot use the Android transfer Wi-Fi, so sending from the s
 
 ### Photos and videos
 
-**Select photos and videos** opens the standard iOS photo picker; only the items you pick are copied into the app, and no photo library read permission is requested. Limits: 1,024 items / 4 GiB total, keeping 64 MiB free. Individually received photos and videos go to the photo library by default (add-only permission) or stay in the app — see the **Save photos and videos to** setting. Items that could not be saved stay in Downloads.
+**Select from Photos** opens the standard iOS photo picker; only the items you pick are copied into the app, and no photo library read permission is requested. Limits: 1,024 items / 4 GiB total, keeping 64 MiB free. Individually received photos and videos go to the photo library by default (add-only permission) or stay in the app — see the **Save photos and videos to** setting. Items that could not be saved stay in Downloads.
 
 ### Background transfers
 

@@ -59,7 +59,7 @@ class LocalizationTest {
 
     @Test fun localizedNavigationAndConsentAtPhoneAndTabletSizes() {
         for ((tag, labels) in mapOf(
-            "en" to listOf("Receive", "More options", "Settings", "Save photos and videos to", "Back", "Accept", "Confirmation code: 0123", "Nearby device", "Send", "Select photos and videos", "Select files", "Logs", "Refresh", "Export", "Clear"),
+            "en" to listOf("Receive", "More options", "Settings", "Save photos and videos to", "Back", "Accept", "Confirmation code: 0123", "Nearby device", "Send", "Select from Photos", "Select files", "Logs", "Refresh", "Export", "Clear"),
             "ja" to listOf("受信", "その他のオプション", "設定", "写真・動画の保存先", "戻る", "承認する", "確認コード：0123", "近くのデバイス", "送信", "写真・動画を選択", "ファイルを選択", "ログ", "更新", "エクスポート", "クリア"),
             "zh-Hans" to listOf("接收", "更多选项", "设置", "照片和视频的保存位置", "返回", "接受", "验证码：0123", "附近的设备", "发送", "选择照片和视频", "选择文件", "日志", "刷新", "导出", "清除"),
         )) {

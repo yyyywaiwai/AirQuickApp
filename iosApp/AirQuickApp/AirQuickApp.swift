@@ -141,10 +141,10 @@ struct ComposeScreen: UIViewControllerRepresentable {
                     self.selectionPending = false
                     AirQuickTransport.shared.scannedQR(result)
                 }
-            case "selectFiles", "selectFolder":
+            case "selectFiles":
                 guard canSelect() else { return }
                 selectionPending = true
-                let types: [UTType] = type == "selectFolder" ? [.folder] : [.item]
+                let types: [UTType] = [.item, .folder]
                 let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: false)
                 picker.allowsMultipleSelection = true
                 picker.delegate = self

@@ -64,8 +64,6 @@ class UiFixtureTest {
                 assertEquals(if (theme) 0xFF121318.toInt() else 0xFFF2F0F5.toInt(), image.getRGB(0, 100), "system theme must update the existing screen")
                 tap("ファイルを選択")
                 assertTrue(commands.last().contains("selectFiles"))
-                tap("フォルダを選択")
-                assertTrue(commands.last().contains("selectFolder"))
                 tap("写真・動画を選択")
                 assertTrue(commands.last().contains("selectPhotos"))
             }
@@ -323,13 +321,13 @@ class UiFixtureTest {
     }
 
     @Test
-    fun photoAndFilePickersShareFilledRowAcrossLocales() {
+    fun pickersStackInOneColumnAcrossLocales() {
         if (System.getProperty("os.name") != "Mac OS X" || System.getProperty("os.arch") != "aarch64") return
         val output = File("../../.build/airquick-app/picker-icons-20261107/fixtures").absoluteFile
         for ((tag, labels) in mapOf(
-            "ja" to listOf("送信", "写真・動画を選択", "ファイルを選択"),
-            "en" to listOf("Send", "Select photos and videos", "Select files"),
-            "zh-Hans" to listOf("发送", "选择照片和视频", "选择文件"),
+            "ja" to listOf("送信", "写真・動画を選択", "ファイルを選択", "テキストを入力"),
+            "en" to listOf("Send", "Select from Photos", "Select files", "Enter text"),
+            "zh-Hans" to listOf("发送", "选择照片和视频", "选择文件", "输入文本"),
         )) {
             Locale.setDefault(Locale.forLanguageTag(tag))
             for (dark in listOf(false, true)) for ((width, height) in listOf(375 to 812, 390 to 844, 820 to 1180)) {
@@ -356,10 +354,15 @@ class UiFixtureTest {
                     file.writeBytes(bytes)
                     val photos = nodes().first { labels[1] in it.labels() && it.config.getOrNull(SemanticsProperties.Role) == Role.Button }
                     val files = nodes().first { labels[2] in it.labels() && it.config.getOrNull(SemanticsProperties.Role) == Role.Button }
-                    assertEquals(photos.boundsInWindow.top, files.boundsInWindow.top, "$tag/$width: pickers must share one row")
-                    assertEquals(photos.boundsInWindow.height, files.boundsInWindow.height, "$tag/$width: button heights must match")
-                    assertTrue(photos.boundsInWindow.right < files.boundsInWindow.left, "$tag/$width: photos must be left of files")
-                    assertTrue(photos.boundsInWindow.left >= 0 && files.boundsInWindow.right <= width, "$tag/$width: buttons must fit the screen")
+                    val text = nodes().first { labels[3] in it.labels() && it.config.getOrNull(SemanticsProperties.Role) == Role.Button }
+                    for (button in listOf(files, text)) {
+                        assertEquals(photos.boundsInWindow.left, button.boundsInWindow.left, "$tag/$width: pickers must share one column")
+                        assertEquals(photos.boundsInWindow.width, button.boundsInWindow.width, "$tag/$width: button widths must match")
+                        assertEquals(photos.boundsInWindow.height, button.boundsInWindow.height, "$tag/$width: button heights must match")
+                    }
+                    assertTrue(photos.boundsInWindow.bottom < files.boundsInWindow.top && files.boundsInWindow.bottom < text.boundsInWindow.top,
+                        "$tag/$width: photos, files and text must be stacked in that order")
+                    assertTrue(photos.boundsInWindow.left >= 0 && photos.boundsInWindow.right <= width, "$tag/$width: buttons must fit the screen")
                     for (label in labels.drop(1)) {
                         val node = nodes().first { label in it.labels() && it.config.getOrNull(SemanticsActions.GetTextLayoutResult) != null }
                         val layouts = mutableListOf<TextLayoutResult>()
@@ -372,9 +375,11 @@ class UiFixtureTest {
                     val image = ImageIO.read(bytes.inputStream())
                     for ((label, button) in listOf(labels[1] to photos, labels[2] to files)) {
                         val bounds = button.boundsInWindow
+                        // The icon sits just before the centered label.
+                        val textLeft = nodes().first { label in it.labels() && it.config.getOrNull(SemanticsActions.GetTextLayoutResult) != null }.boundsInWindow.left.toInt()
                         var iconPixels = 0
                         val foreground = if (dark) 0xFF292B5C.toInt() else 0xFFFFFFFF.toInt()
-                        for (x in bounds.left.toInt() + 4 until bounds.left.toInt() + 22) {
+                        for (x in textLeft - 26 until textLeft - 8) {
                             for (y in bounds.center.y.toInt() - 9 until bounds.center.y.toInt() + 9) {
                                 val pixel = image.getRGB(x, y)
                                 if ((0..16 step 8).all { shift -> kotlin.math.abs((pixel shr shift and 255) - (foreground shr shift and 255)) < 64 }) iconPixels++
@@ -389,6 +394,7 @@ class UiFixtureTest {
                     }
                     tap(photos); assertTrue(commands.last().contains("selectPhotos"))
                     tap(files); assertTrue(commands.last().contains("selectFiles"))
+                    tap(text); assertTrue(nodes().any { it.config.getOrNull(SemanticsActions.SetText) != null }, "$tag/$width: text button must open the editor")
                 } finally { scene.close() }
             }
         }

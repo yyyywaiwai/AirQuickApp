@@ -66,9 +66,8 @@
     <string name="enter_text">Enter text</string>
     <string name="edit_text">Edit text</string>
     <string name="invalid_text">Enter 1 byte to 4 MiB of text (UTF-8).</string>
-    <string name="select_folder">Select folder</string>
     <string name="select_files">Select files</string>
-    <string name="select_photos">Select photos and videos</string>
+    <string name="select_photos">Select from Photos</string>
     <string name="remove_files">Clear selection</string>
     <string name="send_to_nearby">Send to nearby devices</string>
     <string name="searching_devices">Looking for nearby devices…</string>
