@@ -32,7 +32,10 @@ previous = old + [params, wait_discoverer, package]
 payload_manager = 'connections/implementation/payload_manager.cc'
 ble_leaks = 'internal/platform/implementation/apple/Mediums/BLE/GNCLeaks.m'
 previous_tracker = previous + [tracker + '.cc', tracker + '.h']
-current = previous_tracker + [payload_manager]
+previous_payload = previous_tracker + [payload_manager]
+diagnostics = ['connections/implementation/p2p_cluster_pcp_handler.cc',
+               'internal/platform/implementation/apple/Mediums/WiFiCommon/GNCNWFramework.m']
+current = previous_payload + diagnostics
 digest = lambda data: hashlib.sha256(data).hexdigest()
 
 
@@ -80,6 +83,7 @@ cp -R "$AQ_NEARBY_SOURCE" "$root/.build/nearby-sdk-product"
         (app / name).write_text(''.join(chunks))
     make_patch('peer-recovered.patch', old[3:7])
     make_patch('ble-peripheral-lifecycle.patch', [old[9]])
+    make_patch('discovery-diagnostics.patch', diagnostics)
     make_patch('parallel-ble-discovery.patch', previous_tracker[-2:])
     make_patch('wait-for-file-wifi.patch', [payload_manager])
     def fake_script(name, paths):
@@ -126,8 +130,10 @@ for name in {paths!r}:
         for path in previous_tracker[-2:]:
             assert (target / path).read_text().endswith('parallel-ble-discovery.patch\n')
         assert (target / payload_manager).read_text().endswith('wait-for-file-wifi.patch\n')
+        for path in diagnostics:
+            assert (target / path).read_text().endswith('discovery-diagnostics.patch\n')
         assert len(state.read_text().splitlines()) == len(current)
-    for paths in (old[:3], old, previous_lan, old + [params], old + [params, wait_discoverer], previous, previous_tracker, current):
+    for paths in (old[:3], old, previous_lan, old + [params], old + [params, wait_discoverer], previous, previous_tracker, previous_payload, current):
         install_previous(paths)
         edit = target / 'other/file'
         original = edit.read_bytes()

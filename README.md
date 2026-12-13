@@ -26,9 +26,9 @@ You can pick a nearby device or [share by QR code](#share-by-qr-code). This is n
 
 ## How it works
 
-AirQuickApp finds the other device over Bluetooth and moves the data over Wi-Fi. Bluetooth Low Energy (BLE, the low-power form of Bluetooth that devices use to announce themselves to anything nearby) needs no shared network, so the app uses it to discover devices and, when nothing better is available, to start the connection. Wi-Fi is the faster link, so the file data goes over one of two Wi-Fi paths:
+AirQuickApp finds the other device over Bluetooth or the local network and moves the data over Wi-Fi. Bluetooth Low Energy (BLE, the low-power form of Bluetooth that devices use to announce themselves to anything nearby) needs no shared network, so the app uses it to discover devices and, when nothing better is available, to start the connection. Wi-Fi is the faster link, so the file data goes over one of two Wi-Fi paths:
 
-- the same LAN, meaning the Wi-Fi network both devices are already connected to;
+- the same LAN, a local network on which both devices can already reach each other;
 - the Android transfer Wi-Fi, a temporary Wi-Fi network that the Android device creates for the transfer when the two devices cannot reach each other over a shared network.
 
 The app prefers the same LAN and uses the Android transfer Wi-Fi only when the LAN connection is not possible. Wi-Fi Aware is not used. When sending files via the Android hotspot, the app waits for the Wi-Fi handoff before sending file data. The initial BLE connection still carries discovery and negotiation.
@@ -78,9 +78,9 @@ The diagram shows the app sending to an Android device without a QR code. Receiv
 sequenceDiagram
     participant I as iPhone or iPad (AirQuickApp, sender)
     participant A as Android device (Quick Share, receiver)
-    Note over I,A: Find
-    A-->>I: BLE advertisement: "I am nearby and can receive"
-    A-->>I: Bonjour (mDNS) answer with the LAN address, when both are on the same LAN
+    Note over I,A: Find (either source is enough)
+    A-->>I: BLE advertisement with device information
+    A-->>I: Bonjour (mDNS) answer with device information and the LAN service
     Note over I,A: Connect
     I->>A: Connection request, over the LAN if the address is known, otherwise over BLE
     I->>A: Key exchange (UKEY2)
@@ -101,8 +101,8 @@ sequenceDiagram
     Note over I,A: Both devices show the result
 ```
 
-1. The app listens for BLE advertisements. A device is listed only when it was found over BLE. The app also uses Bonjour (mDNS, the way devices on one local network look each other up without a server) to learn the LAN address of the same device.
-2. To connect, the app first waits up to 3 seconds for that LAN address. If the address is known and the LAN connection succeeds, the whole transfer runs over the LAN. Otherwise the main app can connect over BLE. The share sheet uses BLE only for discovery: if its first LAN connection fails before a session starts, it retries over LAN once instead of sending the file over BLE.
+1. The app lists a device when it receives a valid public device name over BLE or Bonjour (mDNS on the same LAN). If the endpoint ID and device information match on both paths, the device appears once and stays listed as long as either path remains available.
+2. To connect, the app first waits up to 3 seconds for that LAN address. If the address is known and the LAN connection succeeds, the whole transfer runs over the LAN. If the LAN connection fails, the main app can try BLE if it also found the device there. The share sheet uses BLE only for discovery: if its first LAN connection fails before a session starts, it retries over LAN once instead of sending the file over BLE.
 3. The two devices run UKEY2, the key exchange Quick Share uses: each side sends a public key, and both arrive at the same secret without sending the secret itself. Each device then computes the 4-digit confirmation code from the result.
 4. On the BLE route, the app asks the Android device for a transfer Wi-Fi. The Android device creates it and passes its name and password over the existing connection, the app asks iOS to join it, and the connection moves to that network. Quick Share calls this move to a faster link a bandwidth upgrade. Joining a network through the public API makes iOS show its own "join Wi-Fi network" confirmation. That confirmation may appear during the connection. It is a different step from checking the confirmation code and accepting the transfer, and the two have no fixed order.
 5. The sender announces what it will send. The receiver checks the confirmation code and accepts or declines.
@@ -114,9 +114,10 @@ The chart shows sending from the iPhone or iPad without a QR code. When receivin
 
 ```mermaid
 flowchart TD
-    START(["You pick a device to send to"])
-    BLE{"Was the device found over BLE?"}
-    NOLIST["It is not listed: BLE detection is required"]
+    START(["Look for a device to send to"])
+    FOUND{"Valid public device name received over BLE or Bonjour?"}
+    NOLIST["The device is not listed"]
+    BLE{"Is a BLE route available?"}
     LAN{"Matching LAN address found and LAN connection succeeds (share sheet: one retry)?"}
     SAMELAN(["Transfer over the same LAN"])
     WHERE{"Sending from the app or from the share sheet?"}
@@ -126,13 +127,15 @@ flowchart TD
     PROMPT{"iOS asks to join the network. Confirmed within 30 seconds?"}
     HOTSPOT(["Transfer over the Android transfer Wi-Fi"])
     STOP(["The attempt ends"])
-    START --> BLE
-    BLE -->|"No"| NOLIST
-    BLE -->|"Yes"| LAN
+    START --> FOUND
+    FOUND -->|"No"| NOLIST
+    FOUND -->|"Yes, device selected"| LAN
     LAN -->|"Yes"| SAMELAN
     LAN -->|"No"| WHERE
     WHERE -->|"Share sheet"| SHARE
-    WHERE -->|"App"| BLECONN
+    WHERE -->|"App"| BLE
+    BLE -->|"Yes"| BLECONN
+    BLE -->|"No"| STOP
     BLECONN --> AP
     AP --> PROMPT
     PROMPT -->|"Yes"| HOTSPOT

@@ -66,7 +66,9 @@ public final class AirQuickTransport {
         observers.append(center.addObserver(forName: .init("AQDevicesChanged"), object: bridge, queue: .main) { [weak self] _ in
             // A notification queued before entering/leaving QR mode can carry a stale list.
             guard let self else { return }
-            self.emit(["type": "devices", "devices": self.bridge.discoveredDevices])
+            let devices = self.bridge.discoveredDevices
+            logTransport("AQDiscovery: visible=\(devices.count) qr=\(self.qrMode == .send ? 1 : 0)")
+            self.emit(["type": "devices", "devices": devices])
         })
         observers.append(center.addObserver(forName: .init("AQTransferChanged"), object: bridge, queue: .main) { [weak self] note in
             self?.transferChanged(note.userInfo ?? [:])

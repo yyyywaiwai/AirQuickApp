@@ -24,6 +24,8 @@ files = [
  'connections/implementation/bwu_manager.h',
  'connections/swift/NearbyConnections/Sources/Discoverer.swift',
  'Package.swift',
+ 'connections/implementation/p2p_cluster_pcp_handler.cc',
+ 'internal/platform/implementation/apple/Mediums/WiFiCommon/GNCNWFramework.m',
 ]
 with tempfile.TemporaryDirectory() as tmp:
     tree = Path(tmp)
@@ -31,7 +33,7 @@ with tempfile.TemporaryDirectory() as tmp:
         p = tree / name
         p.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(base / name, p)
-    for name in ('peer-recovered.patch', 'ble-peripheral-lifecycle.patch'):
+    for name in ('peer-recovered.patch', 'ble-peripheral-lifecycle.patch', 'discovery-diagnostics.patch'):
         with (app / name).open('rb') as f:
             subprocess.run(['patch', '-s', '-p1'], cwd=tree, stdin=f, check=True)
     for name in ('redact-hotspot.py', 'patch-ble-discovery.py', 'patch-lan-cache-wait.py', 'patch-network.py', 'patch-package.py'):
@@ -49,8 +51,55 @@ with tempfile.TemporaryDirectory() as tmp:
     assert subprocess.run(['python3', str(app / 'patch-package.py'), str(tree)], capture_output=True).returncode != 0
     pcp = (tree / files[3]).read_text()
     assert 'AQArmBlePeerReadyGate();' in pcp
-    assert 'owned_endpoint->medium == Medium::BLE' in pcp
+    assert 'AQDiscoveryRejection(info)' in pcp
+    cluster, browser = ((tree / path).read_text() for path in files[-2:])
+    for action in ('invalid_service', 'pcp_mismatch', 'service_hash_mismatch', 'stopped'):
+        assert f'via=lan action={action}' in cluster
+    assert 'stage=found txt_bytes=' in cluster and 'stage=bonjour txt_n=' in browser
     ble = (tree / files[5]).read_text()
+    for result in ('peripheral_missing', 'lookup_timeout', 'lookup_missing', 'shared_peripheral',
+                   'late_callback', 'connect_start'):
+        assert f'"{result}"' in ble
+    # Use the SDK's actual NSError values; equal codes in another domain must
+    # not be classified as timeouts. Capture exactly what would be exported.
+    helpers = ble[ble.index('const char* AQGattResult('):ble.index('// The socket peripheral manager')]
+    gatt = tree / 'diagnostics.mm'
+    gatt.write_text(r'''
+#import <CoreBluetooth/CoreBluetooth.h>
+#import "internal/platform/implementation/apple/Mediums/BLE/GNCBLEError.h"
+#include <cassert>
+#include <string>
+static std::string result, domain;
+static long code;
+#undef os_log
+#define os_log(logger,fmt,num,res,ms,dom,err) \
+    do { assert(num == 7); ::result = res; ::domain = dom; ::code = err; } while (0)
+''' + helpers + r'''
+int main() {
+  @autoreleasepool {
+    auto check = [](bool expired, bool client, NSError *error, const char *expected, const char *source) {
+      AQGattLog(7, NSProcessInfo.processInfo.systemUptime, AQGattResult(expired, client, error), error);
+      assert(result == expected && domain == source && code == error.code);
+    };
+    check(false, true, nil, "connected", "none");
+    check(false, false, nil, "no_client", "none");
+    check(true, false, nil, "connect_callback_timeout", "none");
+    check(false, false, [NSError errorWithDomain:GNCBLEErrorDomain
+        code:GNCBLEErrorBlePerperipheralConnectionTimeout userInfo:nil], "peripheral_connect_timeout", "GNCBLE");
+    check(false, false, [NSError errorWithDomain:CBErrorDomain
+        code:CBErrorConnectionTimeout userInfo:nil], "corebluetooth_timeout", "CBError");
+    check(false, false, [NSError errorWithDomain:CBATTErrorDomain
+        code:CBErrorConnectionTimeout userInfo:nil], "connect_error", "CBATTError");
+    check(false, false, [NSError errorWithDomain:@"private"
+        code:GNCBLEErrorBlePerperipheralConnectionTimeout userInfo:nil], "connect_error", "other");
+  }
+}
+''')
+    error_src = base / 'internal/platform/implementation/apple/Mediums/BLE/GNCBLEError.m'
+    binary = tree / 'gatt'
+    subprocess.run(['clang++', '-fobjc-arc', '-I', str(base), str(gatt), str(error_src),
+                    '-framework', 'Foundation', '-framework', 'CoreBluetooth', '-o', str(binary)], check=True)
+    subprocess.run([str(binary)], check=True)
     assert '[socketPeripheralManager_ start]' not in ble and '[socketPeripheralManager_ stop]' not in ble
     assert ble.count('SetSocketPeripheralManagerStarted(socketPeripheralManager_, true);') == 3
     assert ble.count('SetSocketPeripheralManagerStarted(socketPeripheralManager_, false);') == 2
@@ -73,4 +122,4 @@ with tempfile.TemporaryDirectory() as tmp:
                    '  if ((channel_manager_->isWifiLanConnected()'):
         guard = manager.split(anchor, 1)[1].split('\n    }' if anchor.startswith('    ') else '\n  }', 1)[0]
         assert 'Medium::WIFI_HOTSPOT' in guard and 'return;' in guard
-print('Pinned SDK overlays, LAN priority/AP guards, ingress gate, peer-to-peer and redaction: PASS')
+print('Pinned SDK overlays, GATT failure reasons, LAN priority/AP guards, ingress gate and redaction: PASS')
