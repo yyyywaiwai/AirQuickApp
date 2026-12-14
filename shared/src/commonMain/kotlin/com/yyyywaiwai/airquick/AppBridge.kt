@@ -13,7 +13,8 @@ internal sealed interface QrPairing {
     class Send(val image: String) : QrPairing
     data object Receive : QrPairing
 }
-data class LogEntry(val time: Long, val level: String, val category: String, val message: String, val timeText: String = "")
+/** [id] is the entry's position in the loaded log, oldest first; it keys the entry in the list. */
+data class LogEntry(val time: Long, val level: String, val category: String, val message: String, val timeText: String = "", val id: Int = 0)
 data class SharedFile(val name: String, val url: String, val size: Long = 0, val fileCount: Int = 1)
 /** A screen requested from outside the UI, e.g. a Control Center control or a Shortcut. */
 data class NavigationRequest(val tab: String, val serial: Int)
@@ -162,7 +163,7 @@ class AppBridge(initialDeviceType: Int = 0) {
                         val timeText = entry.string("timeText").ifBlank { formatLogTimestamp(time) }
                         LogEntry(time, entry.string("level").ifBlank { "default" }, entry.string("category"), message, timeText)
                     }
-                }.takeLast(MAX_LOG_ENTRIES)
+                }.takeLast(MAX_LOG_ENTRIES).mapIndexed { index, entry -> entry.copy(id = index) }
                 logsError = event.string("error")
                 logsLoading = false
             }

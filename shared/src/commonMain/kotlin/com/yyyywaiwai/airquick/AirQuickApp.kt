@@ -18,6 +18,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -32,7 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.toComposeImageBitmap
@@ -41,17 +42,21 @@ import org.jetbrains.skia.Image as SkiaImage
 import kotlin.io.encoding.Base64
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.yyyywaiwai.airquick.resources.*
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.pluralStringResource
+import kotlinx.coroutines.delay
 
 internal val LightColors = lightColorScheme(
     primary = Color(0xFF57598E), onPrimary = Color.White,
@@ -175,13 +180,12 @@ fun AirQuickApp(bridge: AppBridge) {
                                             }
                                         }
                                     }
-                                } else {
-                                    Column(Modifier.widthIn(max = 600.dp).fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp).padding(top = 20.dp, bottom = 24.dp)) {
-                                        when (shownPage) {
-                                            "downloads" -> Downloads(bridge)
-                                            "settings" -> Settings(bridge) { page = "licenses" }
-                                            else -> Licenses()
-                                        }
+                                } else when (shownPage) {
+                                    // Downloads and licenses can be long, so they compose only the rows on screen.
+                                    "downloads" -> Downloads(bridge, PageModifier)
+                                    "licenses" -> Licenses(PageModifier)
+                                    else -> Column(PageModifier.verticalScroll(rememberScrollState()).padding(PagePadding)) {
+                                        Settings(bridge) { page = "licenses" }
                                     }
                                 }
                             }
@@ -200,6 +204,9 @@ fun AirQuickApp(bridge: AppBridge) {
         }
     }
 }
+
+private val PageModifier = Modifier.widthIn(max = 600.dp).fillMaxSize()
+private val PagePadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 24.dp)
 
 private fun pageDepth(page: String): Int = when (page) { "main" -> 0; "licenses" -> 2; else -> 1 }
 
@@ -407,17 +414,44 @@ private fun ReceiveContent(bridge: AppBridge, openDownloads: () -> Unit) {
 private fun ReceiveReadyMark(ready: Boolean) {
     Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
         AnimatedVisibility(visible = ready, enter = aqFadeScaleIn(), exit = aqFadeScaleOut()) {
+            val color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f)
             if (LocalReduceMotion.current) {
-                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f), CircleShape))
+                Box(Modifier.fillMaxSize().background(color, CircleShape))
             } else {
-                val pulse = rememberInfiniteTransition(label = "receive-ready")
-                // shortcut: pulse timing is approximate; replace after measuring the original animation.
-                val scale by pulse.animateFloat(.65f, 1f, infiniteRepeatable(tween(1200), RepeatMode.Reverse), label = "pulse")
-                Box(Modifier.fillMaxSize().scale(scale).background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = .65f), CircleShape))
+                // This pulse runs for as long as the app waits on the home screen, and every
+                // frame repaints the whole Compose scene. Advance it at about 20 fps from the
+                // draw phase only, in its own layer, so it never recomposes or relayouts.
+                val scale = remember { mutableFloatStateOf(PULSE_MIN_SCALE) }
+                LaunchedEffect(Unit) {
+                    var start = -1L
+                    while (true) {
+                        // Write inside the frame callback so the frame that was requested also
+                        // draws the change; writing after it returns would cost a second frame.
+                        withFrameMillis { now ->
+                            if (start < 0) start = now
+                            scale.floatValue = pulseScale(now - start)
+                        }
+                        delay(PULSE_FRAME_INTERVAL_MS)
+                    }
+                }
+                Box(Modifier.fillMaxSize().graphicsLayer().drawBehind {
+                    drawCircle(color, radius = size.minDimension / 2f * scale.floatValue)
+                })
             }
         }
         QIcon("share", null, 40, MaterialTheme.colorScheme.primary)
     }
+}
+
+private const val PULSE_MIN_SCALE = .65f
+private const val PULSE_HALF_PERIOD_MS = 1200L
+private const val PULSE_FRAME_INTERVAL_MS = 40L
+
+/** Scale of the receive pulse: eases between [PULSE_MIN_SCALE] and 1, out and back, every 2.4 s. */
+internal fun pulseScale(elapsedMillis: Long): Float {
+    val position = (elapsedMillis.coerceAtLeast(0L) % (PULSE_HALF_PERIOD_MS * 2)).toFloat() / PULSE_HALF_PERIOD_MS
+    val linear = if (position <= 1f) position else 2f - position
+    return PULSE_MIN_SCALE + (1f - PULSE_MIN_SCALE) * FastOutSlowInEasing.transform(linear)
 }
 
 @Composable
@@ -761,8 +795,10 @@ private fun OutgoingActions(transfer: Transfer, bridge: AppBridge) {
 private fun LogsContent(bridge: AppBridge) {
     var filter by rememberSaveable { mutableStateOf("all") }
     var query by rememberSaveable { mutableStateOf("") }
+    var opened by remember { mutableStateOf<LogEntry?>(null) }
     val filtered = remember(bridge.logs, filter, query) { filterLogs(bridge.logs, filter, query) }
     val reversed = remember(filtered) { filtered.asReversed() }
+    opened?.let { entry -> LogEntryDialog(entry) { opened = null } }
     LazyColumn(
         Modifier.widthIn(max = 600.dp).fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 24.dp),
@@ -865,41 +901,76 @@ private fun LogsContent(bridge: AppBridge) {
             }
         }
         if (bridge.logsError.isEmpty()) {
-            itemsIndexed(reversed, key = { index, entry -> "${entry.time}-$index-${entry.category.hashCode()}-${entry.message.hashCode()}" }) { _, entry ->
-                LogEntryCard(entry)
+            items(reversed, key = { it.id }, contentType = { "log" }) { entry ->
+                LogEntryCard(entry) { opened = entry }
             }
         }
     }
 }
 
+private val LogCardShape = RoundedCornerShape(16.dp)
+
 @Composable
-private fun LogEntryCard(entry: LogEntry) {
-    val isError = entry.level == "error" || entry.level == "fault"
-    val levelColor = when {
-        isError -> MaterialTheme.colorScheme.error
-        entry.level == "notice" -> MaterialTheme.colorScheme.primary
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
+private fun logLevelColor(level: String): Color = when (level) {
+    "error", "fault" -> MaterialTheme.colorScheme.error
+    "notice" -> MaterialTheme.colorScheme.primary
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
+}
+
+/**
+ * One row of the log list. Rows are deliberately plain: thousands of them scroll past, and
+ * a gesture coroutine inside a row (SelectionContainer, clickable) is cancelled with an
+ * exception each time the row leaves the screen, which stalls Kotlin/Native frames. Text
+ * selection lives in [LogEntryDialog], opened with a coroutine-free [lightTap].
+ */
+@Composable
+private fun LogEntryCard(entry: LogEntry, onOpen: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Column(
+        Modifier.fillMaxWidth()
+            .background(colors.surface, LogCardShape)
+            .lightTap(onOpen)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        LogEntryHeader(entry)
+        Text(entry.message, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace)
     }
-    Surface(shape = RoundedCornerShape(16.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-        SelectionContainer {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    if (entry.timeText.isNotEmpty()) {
-                        Text(entry.timeText, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    Text(entry.level.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = levelColor)
-                    if (entry.category.isNotEmpty()) {
-                        Text(entry.category, Modifier.weight(1f), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    }
+}
+
+@Composable
+private fun LogEntryHeader(entry: LogEntry) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        if (entry.timeText.isNotEmpty()) {
+            Text(entry.timeText, fontSize = 11.sp, fontFamily = FontFamily.Monospace, color = muted)
+        }
+        Text(entry.level.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.SemiBold, color = logLevelColor(entry.level))
+        if (entry.category.isNotEmpty()) {
+            Text(entry.category, Modifier.weight(1f), fontSize = 11.sp, color = muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+/** The full entry with selectable text, so it can still be copied from the plain list rows. */
+@Composable
+private fun LogEntryDialog(entry: LogEntry, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        text = {
+            SelectionContainer {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    LogEntryHeader(entry)
+                    Text(entry.message, fontSize = 13.sp, lineHeight = 18.sp, fontFamily = FontFamily.Monospace)
                 }
-                Text(entry.message, fontSize = 12.sp, lineHeight = 16.sp, fontFamily = FontFamily.Monospace)
             }
-        }
-    }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(Res.string.close)) } },
+    )
 }
 
 @Composable
-private fun Downloads(bridge: AppBridge) {
+private fun Downloads(bridge: AppBridge, modifier: Modifier) {
     var pendingDelete by remember { mutableStateOf<SharedFile?>(null) }
     var confirmDeleteAll by remember { mutableStateOf(false) }
     LaunchedEffect(bridge.history) {
@@ -908,62 +979,45 @@ private fun Downloads(bridge: AppBridge) {
             if (bridge.history.none { it.url == target.url }) pendingDelete = null
         }
     }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            stringResource(Res.string.quick_share_downloads),
-            Modifier.weight(1f).padding(start = 8.dp),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 14.sp,
-        )
-        if (bridge.history.isNotEmpty()) {
-            TextButton(
-                onClick = { confirmDeleteAll = true },
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-            ) {
-                QIcon("delete", null, 18, LocalContentColor.current)
-                Spacer(Modifier.width(4.dp))
-                Text(stringResource(Res.string.delete_all_downloads), maxLines = 1, softWrap = false)
-            }
-        }
-    }
-    Text(
-        stringResource(Res.string.downloads_description),
-        Modifier.padding(start = 8.dp, top = if (bridge.history.isEmpty()) 8.dp else 4.dp, bottom = 16.dp),
-        fontSize = 13.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    if (bridge.history.isEmpty()) Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(32.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            QIcon("history", null, 36, MaterialTheme.colorScheme.primary)
-            Text(stringResource(Res.string.no_downloads), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-    bridge.history.forEachIndexed { index, file ->
-        key("${file.url}-$index") {
-            Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Row(
-                        Modifier
-                            .weight(1f)
-                            .clickable(onClickLabel = stringResource(Res.string.open_share)) { bridge.share(file) }
-                            .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(16.dp),
-                    ) {
-                        QIcon("file", null, 28, MaterialTheme.colorScheme.primary)
-                        Column(Modifier.weight(1f)) {
-                            Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            Text(formatSize(file.size), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+    LazyColumn(modifier, contentPadding = PagePadding) {
+        item(key = "header", contentType = "header") {
+            Column {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        stringResource(Res.string.quick_share_downloads),
+                        Modifier.weight(1f).padding(start = 8.dp),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 14.sp,
+                    )
+                    if (bridge.history.isNotEmpty()) {
+                        TextButton(
+                            onClick = { confirmDeleteAll = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        ) {
+                            QIcon("delete", null, 18, LocalContentColor.current)
+                            Spacer(Modifier.width(4.dp))
+                            Text(stringResource(Res.string.delete_all_downloads), maxLines = 1, softWrap = false)
                         }
                     }
-                    IconButton(
-                        onClick = { pendingDelete = file },
-                        modifier = Modifier.padding(end = 4.dp),
-                    ) {
-                        QIcon("delete", stringResource(Res.string.delete_download, file.name), 20, MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
+                }
+                Text(
+                    stringResource(Res.string.downloads_description),
+                    Modifier.padding(start = 8.dp, top = if (bridge.history.isEmpty()) 8.dp else 4.dp, bottom = 16.dp),
+                    fontSize = 13.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        if (bridge.history.isEmpty()) item(key = "empty", contentType = "empty") {
+            Surface(shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(32.dp).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    QIcon("history", null, 36, MaterialTheme.colorScheme.primary)
+                    Text(stringResource(Res.string.no_downloads), textAlign = TextAlign.Center, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
+        }
+        itemsIndexed(bridge.history, key = { index, file -> "${file.url}-$index" }, contentType = { _, _ -> "file" }) { _, file ->
+            DownloadRow(file, onShare = { bridge.share(file) }, onDelete = { pendingDelete = file })
         }
     }
     pendingDelete?.let { file ->
@@ -1003,6 +1057,31 @@ private fun Downloads(bridge: AppBridge) {
                 TextButton(onClick = { confirmDeleteAll = false }) { Text(stringResource(Res.string.cancel)) }
             },
         )
+    }
+}
+
+@Composable
+private fun DownloadRow(file: SharedFile, onShare: () -> Unit, onDelete: () -> Unit) {
+    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clickable(onClickLabel = stringResource(Res.string.open_share), onClick = onShare)
+                    .padding(start = 16.dp, top = 16.dp, bottom = 16.dp, end = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                QIcon("file", null, 28, MaterialTheme.colorScheme.primary)
+                Column(Modifier.weight(1f)) {
+                    Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(formatSize(file.size), color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                }
+            }
+            IconButton(onClick = onDelete, modifier = Modifier.padding(end = 4.dp)) {
+                QIcon("delete", stringResource(Res.string.delete_download, file.name), 20, MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }
 
@@ -1050,25 +1129,83 @@ private fun Settings(bridge: AppBridge, openLicenses: () -> Unit) {
 }
 
 @Composable
-private fun Licenses() {
+private fun Licenses(modifier: Modifier) {
     var expanded by remember { mutableStateOf<Int?>(null) }
-    licenseNotices().forEachIndexed { index, notice ->
-        Surface(shape = RoundedCornerShape(20.dp), color = MaterialTheme.colorScheme.surface, modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)) {
-            Column {
-                Row(Modifier.fillMaxWidth().clickable { expanded = if (expanded == index) null else index }.padding(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(notice.name, fontSize = 18.sp, fontWeight = FontWeight.Medium)
-                        Text(notice.license, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    val chevronAngle by animateFloatAsState(if (expanded == index) 180f else 0f, aqSpatial(), label = "chevron")
-                    QIcon("down", if (expanded == index) stringResource(Res.string.close) else stringResource(Res.string.expand), 24, modifier = Modifier.rotate(chevronAngle))
+    val notices = licenseNotices()
+    val openText = expanded?.let { notices.getOrNull(it)?.text }
+    // A notice runs to hundreds of lines; as separate list items only the visible part is laid out and drawn.
+    val chunks = remember(openText) { openText?.let(::licenseChunks).orEmpty() }
+    val fadeIn = aqEffects<Float>()
+    val fadeOut = aqEffects<Float>()
+    val placement = aqSpatial<IntOffset>()
+    val surface = MaterialTheme.colorScheme.surface
+    LazyColumn(modifier, contentPadding = PagePadding) {
+        notices.forEachIndexed { index, notice ->
+            val open = expanded == index
+            item(key = "notice-$index", contentType = "notice") {
+                LicenseHeader(notice, open, Modifier.animateItem(fadeInSpec = null, placementSpec = placement, fadeOutSpec = null)) {
+                    expanded = if (expanded == index) null else index
                 }
-                AnimatedVisibility(visible = expanded == index, enter = aqExpandFade(), exit = aqShrinkFade()) {
-                    Text(notice.text, Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp), fontSize = 13.sp)
-                }
+            }
+            if (open) items(chunks.size, key = { "text-$index-$it" }, contentType = { "text" }) { chunk ->
+                val last = chunk == chunks.lastIndex
+                Text(
+                    chunks[chunk],
+                    Modifier.animateItem(fadeIn, placement, fadeOut).fillMaxWidth()
+                        .background(surface, if (last) LicenseBottomShape else RectangleShape)
+                        .padding(start = 20.dp, end = 20.dp, bottom = if (last) 20.dp else 0.dp),
+                    fontSize = 13.sp,
+                )
+            }
+            item(key = "gap-$index", contentType = "gap") {
+                Spacer(Modifier.animateItem(fadeInSpec = null, placementSpec = placement, fadeOutSpec = null).height(8.dp))
             }
         }
     }
+}
+
+private val LicenseShape = RoundedCornerShape(20.dp)
+private val LicenseTopShape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp)
+private val LicenseBottomShape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp)
+
+@Composable
+private fun LicenseHeader(notice: LicenseNotice, open: Boolean, modifier: Modifier, onToggle: () -> Unit) {
+    Row(
+        modifier.fillMaxWidth()
+            .clip(if (open) LicenseTopShape else LicenseShape)
+            .background(MaterialTheme.colorScheme.surface)
+            .clickable(onClick = onToggle)
+            .padding(20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(notice.name, fontSize = 18.sp, fontWeight = FontWeight.Medium)
+            Text(notice.license, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        val chevronAngle by animateFloatAsState(if (open) 180f else 0f, aqSpatial(), label = "chevron")
+        QIcon("down", if (open) stringResource(Res.string.close) else stringResource(Res.string.expand), 24, modifier = Modifier.rotate(chevronAngle))
+    }
+}
+
+private const val LICENSE_CHUNK_MIN_LINES = 24
+private const val LICENSE_CHUNK_MAX_LINES = 48
+
+/**
+ * Splits [text] into consecutive blocks that rejoin with "\n" into the original. A block ends
+ * at the first blank line after [LICENSE_CHUNK_MIN_LINES] lines, or after [LICENSE_CHUNK_MAX_LINES].
+ */
+internal fun licenseChunks(text: String): List<String> {
+    val lines = text.split('\n')
+    val chunks = mutableListOf<String>()
+    var start = 0
+    for (i in lines.indices) {
+        val size = i - start + 1
+        if (i == lines.lastIndex || size >= LICENSE_CHUNK_MAX_LINES || (size >= LICENSE_CHUNK_MIN_LINES && lines[i].isBlank())) {
+            chunks += lines.subList(start, i + 1).joinToString("\n")
+            start = i + 1
+        }
+    }
+    return chunks
 }
 
 @Composable

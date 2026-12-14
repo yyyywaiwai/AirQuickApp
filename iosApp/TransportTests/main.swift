@@ -470,6 +470,21 @@ check(background.isRunning && AQNearbyBridge.shared.sentTexts.count == sendsAfte
 transferEvent("fresh-retry", "outgoing", "finished")
 check(!background.isRunning && background.completions.last == true)
 
+// Per-chunk progress is coalesced before it reaches the UI; state changes and completion are not.
+command(["action": "send", "id": "chunked-send", "deviceId": "peer", "text": "chunks"])
+let beforeChunks = events.count
+transferEvent("chunked-send", "outgoing", "sending", ["progress": 0.100])
+transferEvent("chunked-send", "outgoing", "sending", ["progress": 0.102])
+transferEvent("chunked-send", "outgoing", "sending", ["progress": 0.104])
+check(background.progress == 0.104)
+transferEvent("chunked-send", "outgoing", "sending", ["progress": 0.2])
+transferEvent("chunked-send", "outgoing", "sending", ["progress": 0.201])
+transferEvent("chunked-send", "outgoing", "finished")
+let chunkStates = events.dropFirst(beforeChunks).filter { $0["id"] as? String == "chunked-send" }
+check(chunkStates.compactMap { $0["progress"] as? Double } == [0.100, 0.2])
+check(chunkStates.last?["state"] as? String == "finished")
+check(!background.isRunning && background.completions.last == true)
+
 command(["action": "send", "id": "send-terminal-queued", "deviceId": "peer", "text": "finished before expiry"])
 AQNearbyBridge.shared.outgoingCancellationAccepted = false
 transport.setSuspended(true)

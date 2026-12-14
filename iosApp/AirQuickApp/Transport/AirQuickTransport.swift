@@ -46,6 +46,8 @@ public final class AirQuickTransport {
     private var backgroundSucceeded = true
     private var expiredTransfers = Set<String>()
     private var expiringIncoming = Set<String>()
+    /// When and at what fraction each running transfer last reached the UI; see `shouldForwardProgress`.
+    private var forwardedProgress: [String: (time: UInt64, progress: Double)] = [:]
 
     private static func defaultDefaults() -> UserDefaults {
         #if AIRQUICK_APP_PUBLIC_TRANSPORT
@@ -409,10 +411,29 @@ public final class AirQuickTransport {
             updateAvailability()
             return
         }
+        if ["finished", "failed", "cancelled"].contains(state) {
+            forwardedProgress.removeValue(forKey: key)
+        } else if !shouldForwardProgress(key, state: state, info: info) {
+            return
+        }
         emit(event)
         if ["finished", "failed", "cancelled"].contains(state) {
             finishTransfer(id, direction: direction, success: state == "finished")
         }
+    }
+
+    /// Progress arrives once per payload chunk, up to hundreds of times a second on a fast link,
+    /// and every event is decoded again on the main thread and redraws the transfer UI. Forward a
+    /// progress update only after 50 ms or a 1% step; state changes always pass.
+    private func shouldForwardProgress(_ key: String, state: String, info: [AnyHashable: Any]) -> Bool {
+        guard state == "sending" || state == "receiving",
+              let progress = info["progress"] as? Double, progress.isFinite else { return true }
+        let now = DispatchTime.now().uptimeNanoseconds
+        if let last = forwardedProgress[key], now &- last.time < 50_000_000, abs(progress - last.progress) < 0.01 {
+            return false
+        }
+        forwardedProgress[key] = (now, progress)
+        return true
     }
 
     func setSuspended(_ value: Bool) {
