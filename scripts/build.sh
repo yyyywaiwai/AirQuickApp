@@ -11,7 +11,7 @@ destination="${DESTINATION:-generic/platform=iOS Simulator}"
 if [ "$destination" = 'generic/platform=iOS Simulator' ]; then
   set -- CODE_SIGNING_ALLOWED=NO "$@"
 fi
-xcodebuild -project iosApp/AirQuickApp.xcodeproj -scheme AirQuickApp -configuration Debug \
+xcodebuild -project iosApp/AirQuickApp.xcodeproj -scheme AirQuickApp -configuration "${AQ_CONFIGURATION:-Debug}" \
   -clonedSourcePackagesDirPath "$packages" -disableAutomaticPackageResolution -onlyUsePackageVersionsFromResolvedFile \
   -destination "$destination" \
   build "$@"
