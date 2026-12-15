@@ -9,8 +9,8 @@
   <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
   <key>CFBundleName</key><string>$(PRODUCT_NAME)</string>
   <key>CFBundlePackageType</key><string>$(PRODUCT_BUNDLE_PACKAGE_TYPE)</string>
-  <key>CFBundleShortVersionString</key><string>1.0.0</string>
-  <key>CFBundleVersion</key><string>14</string>
+  <key>CFBundleShortVersionString</key><string>1.3.0</string>
+  <key>CFBundleVersion</key><string>15</string>
   <key>CADisableMinimumFrameDurationOnPhone</key><true/>
   <key>NSLocalNetworkUsageDescription</key><string>Uses the local network to send and receive files over a shared Wi-Fi network or the Android device’s transfer Wi-Fi.</string>
   <key>NSBluetoothAlwaysUsageDescription</key><string>Uses Bluetooth to find nearby Android devices and start a Quick Share connection.</string>
