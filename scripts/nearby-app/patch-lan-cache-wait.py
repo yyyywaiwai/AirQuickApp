@@ -9,6 +9,13 @@ def replace(old, new):
     if text.count(old) != 1:
         raise SystemExit(f'unexpected Discoverer.swift anchor: {old[:90]!r}')
     text = text.replace(old, new, 1)
+replace('  public func aqRequestConnection(to endpointID:', '''  // AirQuick calls this on its main connection queue, including on a BLE retry.
+  public static var aqPrefersBLE: ((EndpointID) -> Bool)?
+
+  public func aqRequestConnection(to endpointID:''')
+replace('let options = GNCConnectionOptions(); options.autoUpgradeBandwidth = mediums.contains(.wifiHotspot)',
+        '''let options = GNCConnectionOptions()
+      options.autoUpgradeBandwidth = mediums.contains(.wifiHotspot) && Discoverer.aqPrefersBLE?(endpointID) != true''')
 replace('''    var cancelled = false
     var epoch: UInt64?''', '''    var cancelled = false
     var started = false

@@ -38,6 +38,7 @@ class GNCCoreAdapter {
  private let lock = NSLock(); private var _calls = 0
  var calls: Int { lock.lock(); defer { lock.unlock() }; return _calls }
  func requestConnection(toEndpoint: String, endpointInfo: Data, options: GNCConnectionOptions, delegate: InternalConnection, completion: @escaping (Error?) -> Void) {
+   precondition(options.autoUpgradeBandwidth == (toEndpoint == "file"))
    lock.lock(); _calls += 1; lock.unlock(); completion(nil)
  }
  func aqRejectConnection(endpoint: String, epoch: UInt64, completion: @escaping (Error?) -> Void) { completion(nil) }
@@ -65,7 +66,12 @@ wait(); check(core.calls == 1, "uncancelled request must start")
 let third = Discoverer(); let id2 = UUID()
 third.aqRequestConnection(to: "peer", using: Data(), mediums: [.ble], requestID: id2, onTerminated: { _ in })
 Thread.sleep(forTimeInterval: 0.06); check(core.calls == 2, "BLE-only retry must start without delay")
-print("LAN wait cancellation, loss, stop, delay and BLE retry: PASS")
+Discoverer.aqPrefersBLE = { $0 == "short" }
+for peer in ["short", "file"] {
+ d.aqRequestConnection(to: peer, using: Data(), mediums: [.ble, .wifiHotspot], requestID: UUID(), onTerminated: { _ in })
+}
+wait(); check(core.calls == 4, "small payload should skip Wi-Fi upgrade without affecting larger sends")
+print("LAN wait cancellation, loss, stop, delay, BLE retry and small payloads: PASS")
 '''
     swift = tree / 'Test.swift'
     swift.write_text(prefix + request + stop + lost + suffix)

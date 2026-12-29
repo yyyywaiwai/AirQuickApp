@@ -18,7 +18,8 @@ with tempfile.TemporaryDirectory() as tmp:
 #include <string>
 #include <vector>
 
-enum class Medium { BLE, BLE_L2CAP, WIFI_LAN, WIFI_HOTSPOT };
+enum class Medium { BLE, BLE_L2CAP, WIFI_LAN, WIFI_HOTSPOT, WIFI_AWARE_R4 };
+Medium upgrade_to = Medium::WIFI_HOTSPOT;
 struct PayloadTransferFrame {
   struct PayloadHeader { enum Type { FILE, BYTES }; };
 };
@@ -46,7 +47,7 @@ struct SystemClock {
   static int ElapsedRealtime() { return now; }
   static void Sleep(int ms) {
     now += ms;
-    if (now == upgrade_at) connection.medium = Medium::WIFI_HOTSPOT;
+    if (now == upgrade_at) connection.medium = upgrade_to;
     if (now == cancel_at) pending_payload.canceled = true;
   }
 };
@@ -88,10 +89,13 @@ int main() {
   check({0, Header::FILE}, Medium::BLE, true, 0, 0, 0);
   check({1, Header::BYTES}, Medium::BLE, true, 0, 0, 0);
   check({8 * 1024 * 1024, Header::FILE}, Medium::BLE, true, 100, 0, 100);
+  upgrade_to = Medium::WIFI_AWARE_R4;
+  check({65537, Header::FILE}, Medium::BLE_L2CAP, true, 100, 0, 100);
+  check({65537, Header::FILE}, Medium::WIFI_AWARE_R4, true, 0, 0, 0);
 }
 ''')
     binary = Path(tmp) / 'wait'
     subprocess.run(['xcrun', 'clang++', '-std=c++17', '-Wall', '-Wextra', '-Werror',
                     str(test), '-o', str(binary)], check=True)
     subprocess.run([str(binary)], check=True)
-print('Outgoing file waits for Hotspot BWU; cancel, timeout, LAN and BLE-only paths: PASS')
+print('Outgoing file waits for Hotspot or Aware; cancel, timeout, LAN and BLE-only paths: PASS')

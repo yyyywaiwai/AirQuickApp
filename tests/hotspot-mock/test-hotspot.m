@@ -72,6 +72,7 @@ static dispatch_semaphore_t start(GNCHotspotMedium *m, BOOL *result) {
  dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{ *result=[m connectToWifiNetworkWithSSID:@"fixture" password:@"password"]; dispatch_semaphore_signal(done); }); return done;
 }
 extern bool AQHotspotHelperAvailable(void);
+extern bool AQHotspotPrepareJoin(uint64_t epoch);
 int main(int argc, const char **argv) { @autoreleasepool {
  if (argc > 1 && strcmp(argv[1], "--extension") == 0) {
    CHECK(!AQHotspotHelperAvailable());
@@ -151,6 +152,13 @@ int main(int argc, const char **argv) { @autoreleasepool {
   [m disconnectToWifiNetworkWithSSID:@"fixture"];
   connectFailCount = 0;
 
+  CHECK(!AQHotspotPrepareJoin(0) && AQHotspotPrepareJoin(41));
+  done=start(m,&result); waitEvent(preflightEvent); completePre(@[]); waitEvent(applyEvent);
+  completeApply([NSError errorWithDomain:@"other" code:NEHotspotConfigurationErrorUserDenied userInfo:nil]);
+  waitEvent(done); CHECK(!result && AQHotspotPrepareJoin(41));
+  done=start(m,&result); waitEvent(preflightEvent); completePre(@[]); waitEvent(applyEvent);
+  completeApply([NSError errorWithDomain:NEHotspotConfigurationErrorDomain code:NEHotspotConfigurationErrorUserDenied userInfo:nil]);
+  waitEvent(done); CHECK(!result && !AQHotspotPrepareJoin(41) && AQHotspotPrepareJoin(42));
   puts("hotspot mock PASS"); fflush(stdout); exit(0);
  }); dispatch_main();
 } }

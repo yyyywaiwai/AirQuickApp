@@ -3,7 +3,7 @@
 @@ -205,6 +205,6 @@
  #if defined(AQ_INGRESS_GATE_EXPERIMENT)
 -  // Large files start on the agreed Wi-Fi path, not a BLE stream being retired by BWU.
-+  // Keep BLE free for negotiation while iOS joins the Android hotspot.
++  // Keep BLE free while switching to Wi-Fi. BLE-only sends have no upgrade media.
    if (next_chunk_offset == 0 && pending_payload.AQEpoch() &&
        outgoing_payload->GetType() == PayloadTransferFrame::PayloadHeader::FILE &&
 -      outgoing_payload->GetTotalSize() >= 8 * 1024 * 1024 && available_endpoint_ids.size() == 1) {

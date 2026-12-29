@@ -1,0 +1,449 @@
+--- a/internal/platform/implementation/apple/platform.mm
++++ b/internal/platform/implementation/apple/platform.mm
+@@ -47,6 +47,8 @@
+ #include "internal/platform/implementation/shared/file.h"
+ #include "internal/platform/payload_id.h"
+
++extern bool AQWiFiAwareAvailable();
++
+ namespace nearby {
+ namespace api {
+
+@@ -198,11 +200,8 @@
+ }
+
+ std::unique_ptr<WifiAwareMedium> ImplementationPlatform::CreateWifiAwareMedium() {
+-#if TARGET_OS_IOS && !defined(GITHUB_BUILD)
++  if (!AQWiFiAwareAvailable()) return nullptr;
+   return std::make_unique<apple::WifiAwareMedium>();
+-#else
+-  return nullptr;
+-#endif
+ }
+ std::unique_ptr<AwdlMedium> ImplementationPlatform::CreateAwdlMedium() {
+   return std::make_unique<apple::AwdlMedium>();
+--- a/internal/platform/implementation/apple/wifi_aware.mm
++++ b/internal/platform/implementation/apple/wifi_aware.mm
+@@ -29,17 +29,34 @@
+
+ #import "internal/platform/implementation/apple/network_utils.h"
+
+-#if TARGET_OS_IOS && !defined(GITHUB_BUILD)
+-#import "internal/platform/implementation/apple/Mediums/Aware/WiFiAwareMedium-Swift.h"
+-#endif
++#include <chrono>
++
++// The Swift subscriber lives in the app, never in the share extension.
++@interface GNCWiFiAwareConnectionWrapper : NSObject
++- (void)readMaxLength:(NSInteger)length completionHandler:(void (^)(NSData *))completion;
++- (void)write:(NSData *)data completionHandler:(void (^)(NSError *))completion;
++- (void)close;
++@end
++
++@interface AQWiFiAwareSubscriber : NSObject
+++ (BOOL)isSupported;
++- (void)connect:(NSString *)service port:(NSInteger)port peer:(NSString *)peer
++     completion:(void (^)(GNCWiFiAwareConnectionWrapper *))completion;
++- (void)cancel;
++@end
++
++bool AQWiFiAwareAvailable() {
++  if (@available(iOS 26.4, *)) {
++    return [NSClassFromString(@"AQWiFiAwareSubscriber") isSupported];
++  }
++  return false;
++}
+
+ #pragma clang diagnostic push
+ #pragma clang diagnostic ignored "-Wunguarded-availability-new"
+
+ namespace nearby {
+ namespace apple {
+-
+-#if TARGET_OS_IOS && !defined(GITHUB_BUILD)
+
+ #pragma mark - WifiAwareInputStream
+
+@@ -63,16 +80,13 @@
+
+   dispatch_semaphore_wait(semaphore, DISPATCH_TIME_FOREVER);
+
+-  if (blockData == nil) {
+-    return ExceptionOr<ByteArray>{ByteArray()};
+-  }
++  if (blockData.length == 0) return {Exception::kIo};
+
+   return ExceptionOr<ByteArray>{ByteArray((const char*)blockData.bytes, blockData.length)};
+ }
+
+ Exception WifiAwareInputStream::Close() {
+   GNCWiFiAwareConnectionWrapper* socket = socket_;
+-  socket_ = nil;
+   [socket close];
+   return {Exception::kSuccess};
+ }
+@@ -91,7 +105,7 @@
+   dispatch_semaphore_t semaphore = dispatch_semaphore_create(0);
+   __block NSError* blockError = nil;
+
+-  NSData* nsData = [NSData dataWithBytes:data.data() length:data.size()];
++  NSData* nsData = [[NSData alloc] initWithBytes:data.data() length:data.size()];
+   [socket write:nsData
+       completionHandler:^(NSError* _Nullable error) {
+         blockError = error;
+@@ -110,7 +124,6 @@
+ Exception WifiAwareOutputStream::Flush() { return {Exception::kSuccess}; }
+
+ Exception WifiAwareOutputStream::Close() {
+-  socket_ = nil;
+   return {Exception::kSuccess};
+ }
+
+@@ -134,12 +147,10 @@
+   if (output_stream_ != nullptr) {
+     output_stream_->Close();
+   }
+-  GNCWiFiAwareConnectionWrapper* socket = socket_;
+-  socket_ = nil;
+-  [socket close];
+   return {Exception::kSuccess};
+ }
+
++#if TARGET_OS_IOS && !defined(GITHUB_BUILD)
+ #pragma mark - WifiAwareServerSocket
+
+ class WifiAwareServerSocket : public api::WifiAwareServerSocket {
+@@ -676,37 +687,6 @@
+
+ #else  // !(TARGET_OS_IOS && !defined(GITHUB_BUILD))
+
+-WifiAwareInputStream::WifiAwareInputStream(GNCWiFiAwareConnectionWrapper* socket)
+-    : socket_(socket) {}
+-
+-ExceptionOr<ByteArray> WifiAwareInputStream::Read(std::int64_t size) {
+-  return ExceptionOr<ByteArray>{ByteArray()};
+-}
+-
+-Exception WifiAwareInputStream::Close() { return {Exception::kSuccess}; }
+-
+-WifiAwareOutputStream::WifiAwareOutputStream(GNCWiFiAwareConnectionWrapper* socket)
+-    : socket_(socket) {}
+-
+-Exception WifiAwareOutputStream::Write(absl::string_view data) { return {Exception::kIo}; }
+-
+-Exception WifiAwareOutputStream::Flush() { return {Exception::kSuccess}; }
+-
+-Exception WifiAwareOutputStream::Close() { return {Exception::kSuccess}; }
+-
+-WifiAwareSocket::WifiAwareSocket(GNCWiFiAwareConnectionWrapper* socket)
+-    : socket_(socket),
+-      input_stream_(std::make_unique<WifiAwareInputStream>(socket)),
+-      output_stream_(std::make_unique<WifiAwareOutputStream>(socket)) {}
+-
+-WifiAwareSocket::~WifiAwareSocket() = default;
+-
+-InputStream& WifiAwareSocket::GetInputStream() { return *input_stream_; }
+-
+-OutputStream& WifiAwareSocket::GetOutputStream() { return *output_stream_; }
+-
+-Exception WifiAwareSocket::Close() { return {Exception::kSuccess}; }
+-
+ WifiAwareMedium::WifiAwareMedium() : medium_(nil), aware_manager_(nil) {}
+
+ WifiAwareMedium::WifiAwareMedium(GNCNWFramework* medium) : medium_(medium), aware_manager_(nil) {}
+@@ -732,13 +712,22 @@
+
+ bool WifiAwareMedium::StopPublishing() { return false; }
+
+-bool WifiAwareMedium::IsSubscribing() { return false; }
+-
+-bool WifiAwareMedium::StartSubscribing(const std::string& service_name) { return false; }
+-
+-bool WifiAwareMedium::StopSubscribing() { return false; }
+-
+-void WifiAwareMedium::SetExpectedPeerId(const std::string& peer_id) {}
++bool WifiAwareMedium::IsSubscribing() { return is_subscribing_; }
++
++bool WifiAwareMedium::StartSubscribing(const std::string& service_name) {
++  is_subscribing_ = AQWiFiAwareAvailable();
++  return is_subscribing_;
++}
++
++bool WifiAwareMedium::StopSubscribing() {
++  is_subscribing_ = false;
++  expected_peer_id_.clear();
++  return true;
++}
++
++void WifiAwareMedium::SetExpectedPeerId(const std::string& peer_id) {
++  expected_peer_id_ = peer_id;
++}
+
+ std::unique_ptr<api::WifiAwareSocket> WifiAwareMedium::ConnectToService(
+     const WifiAwareServiceInfo& remote_service_info, CancellationFlag* cancellation_flag) {
+@@ -748,6 +737,46 @@
+ std::unique_ptr<api::WifiAwareSocket> WifiAwareMedium::ConnectToService(
+     const std::string& service_name, const ByteArray& service_info, const std::string& passphrase,
+     int port, CancellationFlag* cancellation_flag) {
++  if ([NSThread isMainThread] || !is_subscribing_ ||
++      port < 0 || port > 65535 || expected_peer_id_.size() > 256 ||
++      (cancellation_flag && cancellation_flag->Cancelled())) return nullptr;
++
++  NSString *peer = [[NSString alloc] initWithBytes:expected_peer_id_.data()
++      length:expected_peer_id_.size() encoding:NSUTF8StringEncoding];
++  NSString *name = [[NSString alloc] initWithBytes:service_name.data()
++      length:service_name.size() encoding:NSUTF8StringEncoding];
++  if (!peer || !name) return nullptr;
++  AQWiFiAwareSubscriber *attempt = [NSClassFromString(@"AQWiFiAwareSubscriber") new];
++  if (!attempt) return nullptr;
++  dispatch_semaphore_t done = dispatch_semaphore_create(0);
++  __block GNCWiFiAwareConnectionWrapper *socket = nil;
++  __block BOOL finished = NO;
++  dispatch_async(dispatch_get_main_queue(), ^{
++    @synchronized (attempt) {
++      if (finished) return;
++      [attempt connect:name port:port peer:peer
++          completion:^(GNCWiFiAwareConnectionWrapper *result) {
++            @synchronized (attempt) {
++              if (finished) { [result close]; return; }
++              socket = result;
++              dispatch_semaphore_signal(done);
++            }
++          }];
++    }
++  });
++  // Leave time for the Android hotspot fallback within the file send deadline.
++  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(35);
++  while (dispatch_semaphore_wait(done, dispatch_time(DISPATCH_TIME_NOW, 200 * NSEC_PER_MSEC))) {
++    if (std::chrono::steady_clock::now() >= deadline ||
++        (cancellation_flag && cancellation_flag->Cancelled())) break;
++  }
++  @synchronized (attempt) {
++    finished = YES;
++    if (socket && !(cancellation_flag && cancellation_flag->Cancelled()))
++      return std::make_unique<WifiAwareSocket>(socket);
++    [socket close];
++  }
++  dispatch_async(dispatch_get_main_queue(), ^{ [attempt cancel]; });
+   return nullptr;
+ }
+
+--- a/connections/implementation/aq_ingress_policy.h
++++ b/connections/implementation/aq_ingress_policy.h
+@@ -52,6 +52,20 @@
+   bool ConsumeURL(int64_t id, int64_t size);
+   std::shared_ptr<AQFileLease> Existing(int64_t id);
+   bool HasID(int64_t id);
++  // A grant exists only after consent. Request Wi-Fi once, for non-trivial transfers.
++  bool StartWifiUpgrade() {
++    std::lock_guard<std::mutex> guard(lock_);
++    if (revoked_ || wifi_requested_ || entries_.empty()) return false;
++    const auto& item = entries_.begin()->second.spec;
++    if (entries_.size() == 1 && item.parent_folder.empty() &&
++        item.size <= (item.kind == AQContentKind::kFile ? 65536 : 4096)) return false;
++    wifi_requested_ = true;
++    return true;
++  }
++  bool AllowsWifiUpgrade() {
++    std::lock_guard<std::mutex> guard(lock_);
++    return wifi_requested_ && !revoked_;
++  }
+   bool AllowsBytes(int64_t id, int64_t size);
+   void Abort(int64_t id);
+   bool Commit(int64_t id);
+@@ -70,6 +84,7 @@
+   int dir_ = -1;
+   std::string path_;
+   bool revoked_ = false, publication_retained_ = false;
++  bool wifi_requested_ = false;
+   std::map<int64_t, Entry> entries_;
+ };
+ }
+--- a/connections/implementation/offline_service_controller.cc
++++ b/connections/implementation/offline_service_controller.cc
+@@ -146,7 +146,16 @@
+ #if defined(AQ_INGRESS_GATE_EXPERIMENT)
+ Status OfflineServiceController::AQSendPayload(ClientProxy* client, const std::string& endpoint_id, uint64_t epoch, Payload payload) {
+   if (stop_) return {Status::kOutOfOrderApiCall};
+-  return payload_manager_.AQSendPayload(client, endpoint_id, epoch, std::move(payload));
++  auto status = payload_manager_.AQSendPayload(client, endpoint_id, epoch, std::move(payload));
++  // For a receiver, the first control frame after registering files is ACCEPT.
++  if (status.Ok() && client->IsIncomingConnection(endpoint_id) && client->AutoUpgradeBandwidth()) {
++    using location::nearby::proto::connections::Medium;
++    const auto medium = client->GetConnectedMedium(endpoint_id);
++    auto grant = client->AQIngress(endpoint_id, epoch);
++    if ((medium == Medium::BLE || medium == Medium::BLE_L2CAP) && grant && grant->StartWifiUpgrade())
++      bwu_manager_.AQInitiateBwuForEndpoint(client, endpoint_id, epoch);
++  }
++  return status;
+ }
+ Status OfflineServiceController::AQCancelOutgoingPayload(ClientProxy* client, const std::string& endpoint_id, uint64_t epoch, int64_t id) {
+   if (stop_) return {Status::kOutOfOrderApiCall};
+--- a/connections/implementation/base_pcp_handler.cc
++++ b/connections/implementation/base_pcp_handler.cc
+@@ -400,6 +400,12 @@
+ BooleanMediumSelector BasePcpHandler::ComputeIntersectionOfSupportedMediums(
+     const PendingConnectionInfo& pending_connection_info) {
+   absl::flat_hash_set<Medium> intersection;
++  if (!pending_connection_info.is_incoming &&
++      !pending_connection_info.connection_options.auto_upgrade_bandwidth) {
++    BooleanMediumSelector no_upgrade;
++    no_upgrade.SetAll(false);
++    return no_upgrade;
++  }
+   auto their_mediums = pending_connection_info.supported_mediums;
+   // If no supported mediums were set, use the default upgrade medium.
+   if (their_mediums.empty()) {
+@@ -935,8 +941,13 @@
+           GetSupportedConnectionMediumsByPriority(connection_options));
+ #if defined(AQ_INGRESS_GATE_EXPERIMENT)
+   connection_info.supported_mediums = {Medium::BLE};
+-  if (mediums_->GetWifiHotspot().IsClientAvailable())
+-    connection_info.supported_mediums.push_back(Medium::WIFI_HOTSPOT);
++  if (connection_options.auto_upgrade_bandwidth) {
++    if (mediums_->GetWifiHotspot().IsClientAvailable())
++      connection_info.supported_mediums.push_back(Medium::WIFI_HOTSPOT);
++  } else if (connection_info.medium_role) {
++    connection_info.medium_role->set_support_wifi_hotspot_client(false);
++    connection_info.medium_role->set_support_wifi_aware_subscriber(false);
++  }
+ #endif
+   if (NearbyFlags::GetInstance().GetBoolFlag(
+           config_package_nearby::nearby_connections_feature::
+@@ -1531,7 +1542,18 @@
+
+ Exception BasePcpHandler::WriteConnectionRequestFrame(
+     NearbyDevice::Type device_type, absl::string_view device_proto_bytes,
+-    const ConnectionInfo& conection_info, EndpointChannel* endpoint_channel) {
++    const ConnectionInfo& info, EndpointChannel* endpoint_channel) {
++  auto conection_info = info;
++  const Medium origin = endpoint_channel->GetMedium();
++  if (origin == Medium::BLE || origin == Medium::BLE_L2CAP) {
++    if (info.medium_role && info.medium_role->support_wifi_aware_subscriber()) {
++      auto& routes = conection_info.supported_mediums;
++      routes.insert(std::find(routes.begin(), routes.end(), Medium::WIFI_HOTSPOT),
++                    Medium::WIFI_AWARE_R4);
++    }
++  } else if (conection_info.medium_role) {
++    conection_info.medium_role->set_support_wifi_aware_subscriber(false);
++  }
+   ConnectionsDevice connections_device_frame;
+   PresenceDevice presence_device_frame;
+   switch (device_type) {
+@@ -2664,6 +2686,15 @@
+     }
+   }
+ #if defined(AQ_INGRESS_GATE_EXPERIMENT)
++  const auto role = client->GetMediumRole(endpoint_id);
++  const auto& routes = pending_connection_info.supported_mediums;
++  os_log(OS_LOG_DEFAULT, "AirQuickBWU: origin=%{public}s incoming=%{public}d r4=%{public}d publisher=%{public}d peerR4=%{public}d legacy=%{public}d auto=%{public}d",
++         std::string(location::nearby::proto::connections::Medium_Name(medium)).c_str(),
++         pending_connection_info.is_incoming, client->GetUpgradeMediums(endpoint_id).wifi_aware_r4,
++         role && role->support_wifi_aware_publisher(),
++         std::find(routes.begin(), routes.end(), Medium::WIFI_AWARE_R4) != routes.end(),
++         std::find(routes.begin(), routes.end(), Medium::WIFI_AWARE) != routes.end(),
++         pending_connection_info.connection_options.auto_upgrade_bandwidth);
+   client->AQOnBandwidthChanged(endpoint_id, medium, pending_connection_info.aq_epoch);
+ #else
+   client->OnBandwidthChanged(endpoint_id, medium);
+@@ -2674,8 +2705,8 @@
+
+   // Kick off the bandwidth upgrade for incoming connections.
+ #if defined(AQ_INGRESS_GATE_EXPERIMENT)
+-  if ((pending_connection_info.is_incoming ? client->AutoUpgradeBandwidth() :
+-       pending_connection_info.connection_options.auto_upgrade_bandwidth) &&
++  if (!pending_connection_info.is_incoming &&
++      pending_connection_info.connection_options.auto_upgrade_bandwidth &&
+       mediums_->GetWifiHotspot().IsClientAvailable() &&
+       (medium == Medium::BLE || medium == Medium::BLE_L2CAP))
+     bwu_manager_->AQInitiateBwuForEndpoint(client, endpoint_id, pending_connection_info.aq_epoch);
+--- a/connections/implementation/bwu_manager.cc
++++ b/connections/implementation/bwu_manager.cc
+@@ -17,6 +17,7 @@
+ #include <algorithm>
+ #if defined(__APPLE__) && defined(AQ_INGRESS_GATE_EXPERIMENT)
+ #include <os/log.h>
++extern "C" bool AQHotspotPrepareJoin(uint64_t epoch);
+ #define AQ_BWU_LOG(stage) os_log(OS_LOG_DEFAULT, "AirQuickBWU: " stage)
+ #else
+ #define AQ_BWU_LOG(stage) do {} while (0)
+@@ -126,6 +127,7 @@
+ #if defined(AQ_INGRESS_GATE_EXPERIMENT)
+   config_.allow_upgrade_to.SetAll(false);
+   config_.allow_upgrade_to.wifi_hotspot = true;
++  config_.allow_upgrade_to.wifi_aware_r4 = mediums_->GetWifiAware().IsAvailable();
+   is_dynamic_role_switch_enabled_ = true;
+ #endif
+   if (!handlers.empty()) {
+@@ -262,7 +264,15 @@
+     AQ_BWU_LOG("init");
+     if (mediums_->GetWifiHotspot().IsClientAvailable() && AQBind(client, endpoint_id, epoch)) {
+       AQ_BWU_LOG("origin bound");
+-      InitiateBwuForEndpoint(client, endpoint_id, Medium::WIFI_HOTSPOT, true);
++      const bool aware = config_.allow_upgrade_to.wifi_aware_r4 &&
++          client->GetUpgradeMediums(endpoint_id).wifi_aware_r4 &&
++          CanSwitchRoleForMedium(client, endpoint_id, Medium::WIFI_AWARE_R4);
++      if (aware) {
++        AQ_BWU_LOG("request Wi-Fi Aware R4");
++        InitiateBwuForEndpoint(client, endpoint_id, Medium::WIFI_AWARE_R4, true);
++      } else {
++        InitiateBwuForEndpoint(client, endpoint_id, Medium::WIFI_HOTSPOT, true);
++      }
+     }
+   });
+ }
+@@ -406,6 +416,15 @@
+           StripOutDisallowedUpgradeMediums(
+               client->GetUpgradeMediums(endpoint_id).GetMediums(true));
+       std::vector<Medium> request_mediums;
++      // Android's connection response has no medium list. Let its publisher
++      // choose R4 first, keeping the original request usable by older peers.
++      if (proposed_medium == Medium::WIFI_HOTSPOT && !client->IsIncomingConnection(endpoint_id) &&
++          config_.allow_upgrade_to.wifi_aware_r4 &&
++          (channel_medium == Medium::BLE || channel_medium == Medium::BLE_L2CAP) &&
++          client->GetRemoteOsInfo(endpoint_id).value_or(OsInfo()).type() == OsInfo::ANDROID) {
++        AQ_BWU_LOG("offer Wi-Fi Aware R4 before hotspot");
++        request_mediums.push_back(Medium::WIFI_AWARE_R4);
++      }
+       for (Medium m : allowed_upgrade_mediums) {
+         if (m == proposed_medium ||
+             CanSwitchRoleForMedium(client, endpoint_id, m)) {
+@@ -953,6 +972,38 @@
+                  "connection fail";
+     RunUpgradeFailedProtocol(client, endpoint_id, upgrade_path_info);
+     return;
++  }
++
++  if (client->IsIncomingConnection(endpoint_id)) {
++    auto grant = client->AQIngress(endpoint_id, AQEpoch(endpoint_id));
++    if (!grant || !grant->AllowsWifiUpgrade()) {
++      AQ_BWU_LOG("skip upgrade without a matching Wi-Fi transfer");
++      RunUpgradeFailedProtocol(client, endpoint_id, upgrade_path_info);
++      return;
++    }
++  } else if (!client->GetUpgradeMediums(endpoint_id).wifi_hotspot &&
++             !client->GetUpgradeMediums(endpoint_id).wifi_aware_r4) {
++    RunUpgradeFailedProtocol(client, endpoint_id, upgrade_path_info);
++    return;
++  }
++  if (upgrade_medium == Medium::WIFI_HOTSPOT && !AQHotspotPrepareJoin(AQEpoch(endpoint_id))) {
++    AQ_BWU_LOG("hotspot already declined for transfer");
++    RunUpgradeFailedProtocol(client, endpoint_id, upgrade_path_info);
++    return;
++  }
++  if (upgrade_medium == Medium::WIFI_AWARE || upgrade_medium == Medium::WIFI_AWARE_R4) {
++    auto origin = GetChannel(endpoint_id);
++    if (!origin || (origin->GetMedium() != Medium::BLE && origin->GetMedium() != Medium::BLE_L2CAP))
++      return;
++    const auto& credentials = upgrade_path_info.wifi_aware_r4_credentials();
++    if (upgrade_medium != Medium::WIFI_AWARE_R4 || !config_.allow_upgrade_to.wifi_aware_r4 ||
++        !upgrade_path_info.has_wifi_aware_r4_credentials() ||
++        credentials.port() < 0 || credentials.port() > 65535 ||
++        client->GetRemoteOsInfo(endpoint_id).value_or(OsInfo()).type() != OsInfo::ANDROID) {
++      RunUpgradeFailedProtocol(client, endpoint_id, upgrade_path_info);
++      return;
++    }
++    AQ_BWU_LOG("Wi-Fi Aware R4 offered");
+   }
+
+   bool abort_bwu = client->IsIncomingConnection(endpoint_id) &&

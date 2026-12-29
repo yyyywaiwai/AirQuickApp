@@ -1,5 +1,8 @@
 import Foundation
 import os
+#if AIRQUICK_P2P_TRANSPORT && !AIRQUICK_APP_EXTENSION
+import NearbyConnections
+#endif
 #if canImport(UIKit)
 import UIKit
 #endif
@@ -37,7 +40,7 @@ public final class AirQuickTransport {
     private var qrTimer: DispatchWorkItem?
     private var pendingQRLink: (id: String, value: String, deadline: DispatchTime)?
     private var pendingConsent = Set<String>()
-    private var sending = Set<String>()
+    private var sending: [String: (peer: String, smallPayload: Bool)] = [:]
     private var photoSaves = Set<String>()
     private var completedIncoming = Set<String>()
     private var acceptedIncoming = Set<String>()
@@ -63,6 +66,9 @@ public final class AirQuickTransport {
         self.defaults = defaults
         self.background = background
         self.downloadsRootOverride = downloadsRoot
+        #if AIRQUICK_P2P_TRANSPORT && !AIRQUICK_APP_EXTENSION
+        Discoverer.aqPrefersBLE = { [weak self] in self?.prefersBLE(for: $0) == true }
+        #endif
         background.onExpiration = { [weak self] in self?.backgroundExpired() }
         let center = NotificationCenter.default
         observers.append(center.addObserver(forName: .init("AQDevicesChanged"), object: bridge, queue: .main) { [weak self] _ in
@@ -265,21 +271,27 @@ public final class AirQuickTransport {
         emit(["type": "qr", "mode": "off"])
     }
 
+    func prefersBLE(for peer: String) -> Bool {
+        sending.count == 1 && sending.values.contains { $0.peer == peer && $0.smallPayload }
+    }
+
     private func send(_ command: AirQuickCommand) {
         guard !suspended else { failSend(command.id, code: "backgrounded"); return }
         guard AirQuickCommand.validID(command.id), let id = command.id,
               AirQuickCommand.validID(command.deviceId), let device = command.deviceId,
-              !sending.contains(id), !expiredTransfers.contains("outgoing:" + id),
+              sending[id] == nil, !expiredTransfers.contains("outgoing:" + id),
               (command.urls == nil) != (command.text == nil) else { failSend(command.id, code: "invalid_send"); return }
         if let text = command.text {
             guard AirQuickCommand.validText(text) else { failSend(id, code: "invalid_send"); return }
-            sending.insert(id)
+            // Keep the shared LAN first, but don't negotiate a new network for a short message.
+            sending[id] = (device, text.utf8.count <= 4096)
             beginTransfer(id, direction: "outgoing")
             bridge.send(to: device, text: text, identifier: id)
         } else if let strings = command.urls {
             guard !strings.isEmpty, strings.count <= 1024 else { failSend(id, code: "invalid_send"); return }
             let urls = strings.compactMap(URL.init(string:))
             guard urls.count == strings.count, AQOutgoingURLsAreSupported(urls) else { failSend(id, code: "invalid_send"); return }
+            var smallPayload = urls.count == 1 && !urls[0].isFileURL && urls[0].absoluteString.utf8.count <= 4096
             // The document picker copies selected files into the app sandbox before sending.
             if urls.allSatisfy(\.isFileURL) {
                 let container = URL(fileURLWithPath: NSHomeDirectory()).standardizedFileURL.resolvingSymlinksInPath().path + "/"
@@ -288,22 +300,26 @@ public final class AirQuickTransport {
                 guard urls.allSatisfy({ url in
                     let path = url.standardizedFileURL.resolvingSymlinksInPath().path
                     guard path.hasPrefix(container), FileManager.default.isReadableFile(atPath: path),
-                          let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey]),
+                          let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isDirectoryKey, .isSymbolicLinkKey, .fileSizeKey]),
                           values.isSymbolicLink == false else { return false }
-                    if values.isRegularFile == true { return true }
+                    if values.isRegularFile == true {
+                        // Skip the upgrade entirely; never start a file on BLE during a handoff.
+                        smallPayload = urls.count == 1 && (values.fileSize ?? .max) <= 64 * 1024
+                        return true
+                    }
                     guard values.isDirectory == true, let outgoing, path.hasPrefix(outgoing + "/") else { return false }
                     let parts = path.dropFirst(outgoing.count + 1).split(separator: "/")
                     return parts.count == 3 && UUID(uuidString: String(parts[0])) != nil && UUID(uuidString: String(parts[1])) != nil
                 }) else { failSend(id, code: "invalid_file"); return }
             }
-            sending.insert(id)
+            sending[id] = (device, smallPayload)
             beginTransfer(id, direction: "outgoing")
             bridge.send(to: device, urls: urls, identifier: id)
         }
     }
 
     private func failSend(_ id: String?, code: String) {
-        guard AirQuickCommand.validID(id), let id, !sending.contains(id) else { error(code); return }
+        guard AirQuickCommand.validID(id), let id, sending[id] == nil else { error(code); return }
         emit(["type": "transfer", "id": id, "direction": "outgoing", "state": "failed", "error": code])
     }
 
@@ -339,7 +355,7 @@ public final class AirQuickTransport {
                 acceptedIncoming.remove(id)
                 if state != "finished" { incomingDestinations.removeValue(forKey: id) }
             }
-            if direction == "outgoing" { sending.remove(id) }
+            if direction == "outgoing" { sending[id] = nil }
         }
         var event = info.reduce(into: [String: Any]()) { result, item in
             if let key = item.key as? String { result[key] = item.value }
@@ -506,7 +522,7 @@ public final class AirQuickTransport {
             // A queued terminal may already have removed the native outgoing transfer.
             guard bridge.cancelOutgoingTransfer(id) else { continue }
             expiredTransfers.insert(key)
-            sending.remove(id)
+            sending[id] = nil
             emit(["type": "transfer", "id": id, "direction": incoming ? "incoming" : "outgoing",
                   "state": "failed", "error": "background_expired"])
         }

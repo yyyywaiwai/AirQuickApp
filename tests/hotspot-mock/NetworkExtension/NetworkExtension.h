@@ -1,6 +1,6 @@
 #import <Foundation/Foundation.h>
 extern NSString *const NEHotspotConfigurationErrorDomain;
-typedef NS_ENUM(NSInteger, NEHotspotConfigurationError) { NEHotspotConfigurationErrorAlreadyAssociated = 13 };
+typedef NS_ENUM(NSInteger, NEHotspotConfigurationError) { NEHotspotConfigurationErrorUserDenied = 7, NEHotspotConfigurationErrorAlreadyAssociated = 13 };
 @interface NEHotspotConfiguration : NSObject
 @property(nonatomic) BOOL joinOnce;
 @property(nonatomic, copy) NSNumber *lifeTimeInDays;

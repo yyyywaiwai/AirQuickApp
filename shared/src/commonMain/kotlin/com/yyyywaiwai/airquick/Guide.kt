@@ -189,6 +189,10 @@ internal fun HelpContent(deviceType: Int, modifier: Modifier = Modifier) {
             BulletLine(stringResource(Res.string.help_how_3))
             BulletLine(stringResource(Res.string.help_how_4))
         }
+        HelpSection(stringResource(Res.string.help_quick_receive)) {
+            BulletLine(stringResource(Res.string.help_receive_action))
+            if (deviceType == 1) BulletLine(stringResource(Res.string.help_receive_nfc))
+        }
         HelpSection(stringResource(Res.string.qr_title)) {
             BulletLine(stringResource(Res.string.help_qr_send))
             BulletLine(stringResource(Res.string.help_qr_receive))

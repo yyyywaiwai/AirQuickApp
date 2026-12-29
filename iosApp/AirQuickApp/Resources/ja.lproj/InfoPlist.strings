@@ -1,4 +1,5 @@
-"NSLocalNetworkUsageDescription" = "同じ Wi-Fi ネットワークまたは Android デバイスの転送用 Wi-Fi でファイルを送受信するために、ローカルネットワークを使用します。";
-"NSBluetoothAlwaysUsageDescription" = "近くの Android デバイスを見つけ、Quick Share の接続を開始するために Bluetooth を使用します。";
+"NSLocalNetworkUsageDescription" = "近くの Android 端末を探し、同じ Wi-Fi や端末同士の直接接続でファイルを送受信するために、ローカルネットワークを使用します。";
+"NSBluetoothAlwaysUsageDescription" = "近くの Android 端末を探し、Quick Share で接続して短いテキストや小さなファイルを送受信するために Bluetooth を使用します。";
 "NSPhotoLibraryAddUsageDescription" = "受信した写真・動画を写真ライブラリに追加するためにだけ使用します。";
 "NSCameraUsageDescription" = "Quick Share の QR コードを読み取るためにカメラを使います。";
+"Receive" = "受信";

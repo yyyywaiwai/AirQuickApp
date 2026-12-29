@@ -26,12 +26,17 @@ AirQuickApp は、未脱獄の iPhone / iPad 向け Quick Share 互換アプリ�
 
 ## 仕組み
 
-AirQuickApp は Bluetooth または同じ LAN 上で相手の端末を見つけ、データを Wi-Fi で送ります。BLE（Bluetooth Low Energy。近くの機器に自分の存在を知らせるための省電力の Bluetooth）は共通のネットワークがなくても使えるため、端末の探索と、ほかに手段がないときの接続の開始に使います。Wi-Fi のほうが速いので、ファイルのデータは次の 2 つの Wi-Fi 経路のどちらかで送ります。
+AirQuickApp は Bluetooth Low Energy（BLE）と Bonjour で近くの端末を探します。Wi-Fi が必要な転送では、アプリ本体が次の順で接続先を探します。
 
-- 同じ LAN は、両方の端末がすでに接続していて、互いに通信できるローカルネットワークです。
-- Android の転送用 Wi-Fi は、共通のネットワークで通信できないときに Android 端末が転送のために作る、一時的な Wi-Fi ネットワークです。
+1. **同じ LAN**：両端末がすでに接続しているネットワークで直接通信します。
+2. **Wi-Fi Aware**：共通の LAN がなくても、対応端末同士で直接通信できます。Android が一時的な Wi-Fi を作る必要はありません。
+3. **Android の転送用 Wi-Fi**：Android が作る一時的なネットワークに参加します。
 
-アプリは同じ LAN を優先し、LAN で接続できない場合だけ Android の転送用 Wi-Fi を使います。Wi-Fi Aware は使いません。 Android の転送用 Wi-Fi でファイルを送る場合は、Wi-Fi への切り替えが完了してからファイル本体を送ります。相手の発見や転送の準備には引き続き BLE を使います。
+Wi-Fi Aware を使うには、対応する iPhone／iPad（iOS／iPadOS 26.4 以降）と、Wi-Fi Aware R4 で接続先を公開できる Android の Quick Share が必要です。[Android の Wi-Fi Aware 対応だけでは、R4 のペアリングに対応しているとは限りません](https://developer.android.com/reference/android/net/wifi/aware/Characteristics#isAwarePairingSupported())。実際の経路は Quick Share との交渉で決まります。
+
+**少量のデータなら、同じ LAN が使えなくても BLE のまま送受信できます。** 対象は、テキストか URL を 1 件（UTF-8 で 4 KiB 以下）、またはフォルダを含まないファイルを 1 個（64 KiB 以下）です。アプリ本体では、いずれもペアリングや Wi-Fi の切り替えを求めません。
+
+それ以外のデータを受信するときは、受信を承認してから Wi-Fi への切り替えを試みます。転送用 Wi-Fi への参加を一度断ると、同じ転送では再び参加を求めません。Android が低速な BLE で送信を続ける場合もあります。アプリは転送用 Wi-Fi の設定を使用後に削除します。元のネットワークで「自動接続」がオフの場合は、設定アプリで接続先を選び直してください。
 
 ### アプリの構成
 
@@ -58,13 +63,14 @@ flowchart TB
     ANDROID["Android 端末の Quick Share"]
     SDK <-->|"Bluetooth LE"| ANDROID
     SDK <-->|"同じ LAN"| ANDROID
+    SDK <-->|"Wi-Fi Aware R4"| ANDROID
     SDK <-->|"Android の転送用 Wi-Fi"| ANDROID
     EXTTR <-->|"Bluetooth LE と同じ LAN のみ"| ANDROID
 ```
 
 画面は Kotlin の Compose Multiplatform で書いています（`shared/`）。画面から iOS を直接呼び出すことはなく、`AppBridge` を通じて Swift 側と JSON メッセージをやり取りします。「探索を始める」「このファイルをこの端末へ送る」といった操作を Swift 側へ送り、「端末が見つかった」「転送の進み具合」といったイベントを受け取ります。
 
-Swift ホスト（`iosApp/`）は iOS の API が必要な処理を受け持ちます。ファイルと写真の選択、写真ライブラリへの保存、効果音、バックグラウンド実行時間の要求です。その中の `AirQuickTransport` が転送の操作を [AirQuickCore](https://github.com/yyyywaiwai/AirQuickCore) の呼び出しに変えます。AirQuickCore は脱獄 tweak の AirQuick と共通の通信コアで、Google の Nearby Connections SDK を動かします。この SDK が扱う通信は、BLE、Wi-Fi LAN、Wi-Fi ホットスポット（Android の転送用 Wi-Fi）の 3 つです。
+Swift ホスト（`iosApp/`）は iOS の API が必要な処理を受け持ちます。ファイルと写真の選択、写真ライブラリへの保存、効果音、バックグラウンド実行時間の要求です。その中の `AirQuickTransport` が転送の操作を [AirQuickCore](https://github.com/yyyywaiwai/AirQuickCore) の呼び出しに変えます。AirQuickCore は脱獄 tweak の AirQuick と共通の通信コアで、Google の Nearby Connections SDK を動かします。Wi-Fi Aware のペアリングと接続はアプリ本体の `AirQuickAware` が担当します。
 
 共有拡張はアプリ本体とは別のターゲット（`iosApp/project.yml`）で、ほかのアプリの共有シートから起動します。送信画面だけを表示し、`AirQuickTransport`、AirQuickCore、SDK はアプリ本体と同じソースからビルドします。Android の転送用 Wi-Fi に参加する権限（`com.apple.developer.networking.HotspotConfiguration`）を持つのはアプリ本体だけです。共有シートから送るには、両端末が同じ LAN 上で通信できる必要があります。
 
@@ -72,7 +78,7 @@ Swift ホスト（`iosApp/`）は iOS の API が必要な処理を受け持ち�
 
 ### 1 回の転送の流れ
 
-図は QR コードを使わずにアプリから Android 端末へ送信する場合です。受信では役割が入れ替わり、Android 端末が接続を始めて送るファイルを知らせ、利用者がアプリで承認します。どちらの向きでも、転送用 Wi-Fi を作るのは Android 端末で、参加するのは iPhone / iPad です。
+図は QR コードを使わずにアプリから Android 端末へ送信する場合です。受信では Android が接続を始めて送る内容を知らせます。転送用 Wi-Fi を使う場合は、どちらの向きでも Android がネットワークを作り、iPhone／iPad が参加します。
 
 ```mermaid
 sequenceDiagram
@@ -86,10 +92,14 @@ sequenceDiagram
     I->>A: 鍵交換（UKEY2）
     A->>I: 鍵交換（UKEY2）
     Note over I,A: 両方の端末が同じ 4 桁の確認コードを表示できるようになる
-    opt 同じ LAN を使えない場合（アプリのみ）
-        A-->>I: Android が転送用 Wi-Fi を作り、名前とパスワードを渡す
-        Note over I: iOS が Wi-Fi ネットワークへの<br/>参加を確認する
-        I->>A: 接続を転送用 Wi-Fi へ切り替える
+    opt 同じ LAN を使えず、少量の転送にも該当しない場合（アプリ本体のみ）
+        alt Android が Wi-Fi Aware R4 を選択
+            A-->>I: 接続先を公開する
+            I->>A: 必要ならペアリングし、直接接続する
+        else Android が転送用 Wi-Fi を選択
+            A-->>I: Android がネットワーク名とパスワードを渡す
+            I->>A: iOS で参加を許可し、転送用 Wi-Fi に切り替える
+        end
         Note over I,A: この部分と、下の確認コードの照合との順序は決まっていない
     end
     Note over I,A: 合意する
@@ -97,20 +107,20 @@ sequenceDiagram
     Note over A: 受信側が確認コードを<br/>照合して承認する
     A->>I: 承認
     Note over I,A: 転送する
-    I->>A: Wi-Fi でファイルのデータを送る
+    I->>A: 選んだ経路でファイルのデータを送る
     Note over I,A: 両方の端末に結果が表示される
 ```
 
 1. アプリは BLE と Bonjour（同じ LAN 上で端末を探す仕組み）を併用します。どちらかで有効な公開端末名を取得できれば、送信先の一覧に表示します。端末 ID と端末情報が両方の経路で一致すれば、一覧には 1 台だけ表示し、片方の経路が途切れても、もう片方が残っていれば表示を続けます。
 2. 接続するとき、アプリはまず LAN のアドレスが分かるまで最大 3 秒待ちます。アドレスが分かり、LAN での接続に成功すれば、転送は最後まで LAN を使います。LAN で接続できず、BLE でも相手が見つかっている場合は、本体アプリが BLE で接続を試みます。共有シートは BLE を探索にだけ使います。セッション開始前に最初の LAN 接続に失敗した場合は、ファイルを BLE に流さず、LAN で一度だけ再試行します。
 3. 両方の端末が UKEY2 を実行します。UKEY2 は Quick Share が使う鍵交換で、互いに公開鍵を送り、秘密の値そのものは送らずに同じ秘密の値を得ます。各端末はその結果から 4 桁の確認コードを計算します。
-4. BLE で接続した場合、アプリは Android 端末に転送用 Wi-Fi を要求します。Android 端末は転送用 Wi-Fi を作り、その名前とパスワードを接続中の経路で渡します。アプリが iOS に参加を依頼すると、接続はそのネットワークへ移ります。この速い経路への移行を、Quick Share では帯域の切り替え（bandwidth upgrade）と呼びます。公開 API でネットワークに参加するため、iOS が独自にネットワークへの参加確認を表示します。この確認は接続の途中で表示されることがあり、確認コードの照合や転送の承認とは別の操作です。どちらが先になるかは決まっていません。
+4. BLE で接続した場合、少量の転送を除き、Quick Share と通信してより速い経路への切り替えを試みます。Wi-Fi Aware では Android が接続先を公開し、アプリが [Apple のペアリング機能](https://developer.apple.com/documentation/WiFiAware/Connecting-paired-devices)で選んだ端末に接続します。転送用 Wi-Fi の場合は iOS がネットワークへの参加を確認します。どちらも転送の承認とは別の操作です。接続に失敗したときに別の経路で再試行するかどうかは相手の Quick Share によります。
 5. 送信側が送る内容を知らせます。受信側は確認コードを照合し、承認するか拒否します。
 6. 受信側が承認するとファイルのデータが送られ、両方の端末に結果が表示されます。
 
 ### 経路の選択
 
-図は QR コードを使わずに iPhone / iPad から送信する場合です。受信では Android 端末が接続を始めますが、使う経路は同じ 2 つです。
+図は QR コードを使わずに iPhone / iPad からファイルを送信する場合です。受信時は Android が接続を始めます。どちらの向きでも Wi-Fi Aware の接続先を公開するのは Android です。
 
 ```mermaid
 flowchart TD
@@ -122,7 +132,10 @@ flowchart TD
     SAMELAN(["同じ LAN で転送"])
     WHERE{"アプリからの送信か、共有シートからの送信か"}
     SHARE["共有シートでは転送用 Wi-Fi を使えない。アプリを開いて送信する"]
-    BLECONN["BLE で接続する"]
+    SMALL{"フォルダを含まず、64 KiB 以下のファイル 1 個だけか"}
+    DIRECT(["BLE のまま転送"])
+    BLECONN{"Quick Share が Wi-Fi Aware R4 を選んだか"}
+    AWARE(["ペアリング済みの端末と Wi-Fi Aware で転送"])
     AP["Android 端末が転送用 Wi-Fi ネットワークを作る"]
     PROMPT{"iOS がネットワークへの参加を確認する。30 秒以内に参加を許可したか"}
     HOTSPOT(["Android の転送用 Wi-Fi で転送"])
@@ -134,9 +147,12 @@ flowchart TD
     LAN -->|"いいえ"| WHERE
     WHERE -->|"共有シート"| SHARE
     WHERE -->|"アプリ"| BLE
-    BLE -->|"はい"| BLECONN
+    BLE -->|"はい"| SMALL
+    SMALL -->|"はい"| DIRECT
+    SMALL -->|"いいえ"| BLECONN
     BLE -->|"いいえ"| STOP
-    BLECONN --> AP
+    BLECONN -->|"はい"| AWARE
+    BLECONN -->|"いいえ、転送用 Wi-Fi を選択"| AP
     AP --> PROMPT
     PROMPT -->|"はい"| HOTSPOT
     PROMPT -->|"いいえ"| STOP
@@ -144,12 +160,11 @@ flowchart TD
 
 ネットワーク名（SSID）が同じというだけでは、同じ LAN にいるとは扱いません。LAN のアドレスが分かり、LAN での接続に成功するかどうかで決まります。そのため、同じ LAN につないでいても、期限内に LAN のアドレスが分からなければ Android の転送用 Wi-Fi を使うことがあります。
 
-| | 同じ LAN | Android の転送用 Wi-Fi |
-|---|---|---|
-| 必要なもの | 両方の端末が同じネットワークにつながっていて、そのネットワークが端末間通信とマルチキャストを許可していること | 両方の端末で Wi-Fi がオンになっていること。共通のネットワークは不要です |
-| iOS の追加の確認 | なし | ネットワークへの参加確認 |
-| 使える場所 | アプリと共有シート | アプリのみ |
-| 妨げになるもの | 多くのゲスト用 Wi-Fi にあるクライアント分離、または期限内に LAN のアドレスが分からないこと | 参加確認を拒否すること、または応答しないまま 30 秒たって試行が終了すること |
+| | 同じ LAN | Wi-Fi Aware R4 | Android の転送用 Wi-Fi |
+|---|---|---|---|
+| 必要なもの | 端末間通信とマルチキャストが可能な LAN | 両端末と Quick Share の対応 | 両端末の Wi-Fi がオン |
+| iOS の追加の確認 | なし | 必要に応じてペアリング | ネットワークへの参加確認 |
+| 使える場所 | アプリと共有シート | アプリのみ | アプリのみ |
 
 ### 確認コード
 
@@ -172,12 +187,20 @@ QR コードを使わない場合は、転送の前に両方の端末に 4 桁�
 1. 両方の端末で Bluetooth と Wi-Fi をオンにし、このアプリの Bluetooth とローカルネットワークへのアクセスを許可します。
 2. 受信する端末で「受信」を開きます。Android の Quick Share を使う場合は、相手から見つけられるようにします。
 3. 送信する端末で「送信」→「ファイルを選択」または「写真・動画を選択」を開き、送信する項目を選んでから送信先を選びます。文章を送るには「テキストを入力」で入力または貼り付け、「OK」を押して送信先を選びます。
-4. Android が作る転送用ネットワークへの参加確認が表示された場合は、必要に応じて許可します。この OS の確認は、ファイルの受信承認とは別です。
-5. 受信側で両端末の確認コードを照合し、「承認する」を押します。受信後のファイルは、保存先に応じて「写真」、アプリの「ダウンロード」、ファイルアプリから開けます。
+4. 両端末の確認コードが一致したら、受信側で「承認する」を押します。
+5. ペアリングまたは転送用 Wi-Fi への参加を求められたら、相手の端末を確認して画面の案内に従います。アプリから送る場合は、手順 4 より先に表示されることもあります。受信後のファイルは、保存先に応じて「写真」、アプリの「ダウンロード」、ファイルアプリから開けます。
 
 「ファイルを選択」ではフォルダも選べます。フォルダは、サブフォルダを含めて最大 1,024 ファイル、合計 4 GiB まで送れます。隠しファイルと空のフォルダは送信されません。シンボリックリンクを含むフォルダは選択できません。
 
 初めて起動したときは、仕組み、接続のしかた、共有シートの制限を 1 ページで説明する画面を表示します。上部のバーの「?」ボタンを押すと、アプリの仕組みと動作に必要な条件が表示されます。
+
+### 受信待機をすぐに始める
+
+- **ホーム画面**：AirQuickApp のアイコンを長押しして「受信」を選びます。
+- **コントロールセンター**（iOS／iPadOS 18 以降）：「AirQuickApp で受信」を追加します。
+- **NFC タグ**：対応する iPhone では「ショートカット」→「オートメーション」→「NFC」でタグを登録し、「AirQuickApp の画面を開く」の「画面」に「受信」を指定します。アクションが見つからない場合は「URLを開く」に `airquickapp://receive` を指定します。タグに URL を書き込む必要はありません。
+
+いずれもアプリ本体を開いて待ち受けます。バックグラウンドで常に待ち受けたり、受信を自動承認したりはしません。[App Clip では Bonjour を使えない](https://developer.apple.com/documentation/appclip/choosing-the-right-functionality-for-your-app-clip)ため、受信にはアプリ本体が必要です。
 
 ### QR コードで共有
 
@@ -220,7 +243,7 @@ AirQuickApp で「受信を開始」をタップします。Android に送信先
 - 共有拡張は Android の転送用 Wi-Fi を使えないため、共有シートから送信できるのは、両方の端末が同じ LAN で通信できる場合だけです。同じ LAN で通信できないときは、アプリを開いて送信してください。
 - Android 側の Quick Share の実装・設定によっては発見や転送ができない場合があります。
 - バックグラウンドでの常時受信待機と、アプリの強制終了後の継続・自動再開は対象外です。
-- iOS 16 の実機と、大容量・長時間の転送は実機未検証です。これ以前の build で iPad Air M2 と Xiaomi 14（Android 16）による検証を行っています。
+- iPad Air M2（iPadOS 27.0.1）と Xiaomi 14（Android 16）で、同じ LAN と BLE での双方向転送、転送用 Wi-Fi での受信を確認しました。検証した Xiaomi 14 は Wi-Fi Aware R4 のペアリングに対応していないため、この組み合わせでは R4 は選ばれませんでした。R4 での実機転送、iOS 16 の実機、大容量・長時間の転送は未検証です。
 
 ## インストール
 
@@ -228,7 +251,7 @@ AirQuickApp は [App Store](https://apps.apple.com/jp/app/airquickapp/id68315162
 
 ### ソースからビルドする場合
 
-Xcode でビルドし、自分の Apple Developer team で署名してインストールします。App Groups はアプリ本体と共有拡張の両方の App ID で有効にし、どちらにも `group.com.yyyywaiwai.AirQuickApp` を割り当てます。Hotspot Configuration を有効にするのは本体の App ID だけです。
+Xcode でビルドし、自分の Apple Developer team で署名してインストールします。App Groups はアプリ本体と共有拡張の両方の App ID で有効にし、どちらにも `group.com.yyyywaiwai.AirQuickApp` を割り当てます。Hotspot Configuration と [Wi-Fi Aware](https://developer.apple.com/documentation/wifiaware/adopting-wi-fi-aware)（Subscribe）を有効にするのは本体の App ID だけです。
 
 プロジェクトには作者の識別子が入っています。別の team で署名する場合、次のファイルを編集します。
 
@@ -240,7 +263,7 @@ background task の識別子は `PRODUCT_BUNDLE_IDENTIFIER` に従います。Sw
 
 ## ビルド
 
-必要なもの: Xcode、XcodeGen、JDK 21（`JAVA_HOME`。省略時は macOS に登録された JDK 21、なければ Android Studio 同梱の JBR）、Gradle / Kotlin / SwiftPM と固定した Google Nearby ソースを取得できるネットワーク。
+必要なもの: Xcode 26.4 以降、XcodeGen、JDK 21（`JAVA_HOME`。省略時は macOS に登録された JDK 21、なければ Android Studio 同梱の JBR）、Gradle / Kotlin / SwiftPM と固定した Google Nearby ソースを取得できるネットワーク。
 
 ```sh
 git clone --recursive https://github.com/yyyywaiwai/AirQuickApp.git
