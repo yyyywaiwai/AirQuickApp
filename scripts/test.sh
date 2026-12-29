@@ -22,6 +22,7 @@ bash AirQuickCore/tests/p2p-sdk/test-ble-deallocation.sh "$PWD/.build/airquick-a
 python3 tests/test-discovery-fetch.py
 python3 tests/test-lan-cache-wait.py
 python3 tests/test-outgoing-wifi.py
+python3 tests/test-wifi-aware.py
 bash tests/test-logs.sh
 bash tests/test-hotspot.sh
 bash tests/test-transport.sh

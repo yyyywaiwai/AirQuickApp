@@ -27,6 +27,7 @@
 @property(nonatomic, copy) NSString *ssid;
 @property(nonatomic, weak) GNCHotspotMedium *owner;
 @property(nonatomic, strong) dispatch_semaphore_t done;
+@property(nonatomic) uint64_t epoch;
 @property(nonatomic) BOOL abandoned;
 @property(nonatomic) BOOL finished;
 @property(nonatomic) BOOL succeeded;
@@ -44,6 +45,7 @@
 
 static NSLock *AQLock;
 static AQHotspotAttempt *AQPending;
+static uint64_t AQHotspotEpoch, AQDeclinedEpoch;
 // A completed join is also exclusive: another medium must not switch Wi-Fi
 // out from under the first transfer. Identity is non-retaining so dealloc can
 // release the lease; all fields below are protected by AQLock.
@@ -82,6 +84,17 @@ bool AQHotspotHelperAvailable(void) {
   return [NSBundle.mainBundle objectForInfoDictionaryKey:@"NSExtension"] == nil;
 }
 
+// Quick Share can publish a fresh SSID after every refusal. The UI decision
+// belongs to the current point-to-point transfer, not the network name.
+bool AQHotspotPrepareJoin(uint64_t epoch) {
+  AQInit();
+  [AQLock lock];
+  AQHotspotEpoch = epoch;
+  bool allowed = epoch && epoch != AQDeclinedEpoch;
+  [AQLock unlock];
+  return allowed;
+}
+
 @implementation GNCHotspotMedium {
   dispatch_queue_t _hotspotQueue;
   GNCNWFramework *_nwFramework;
@@ -106,6 +119,7 @@ bool AQHotspotHelperAvailable(void) {
   op.ssid = ssid; op.owner = self; op.done = dispatch_semaphore_create(0);
   [AQLock lock];
   if (AQPending || AQActiveOwner) { [AQLock unlock]; return NO; }
+  op.epoch = AQHotspotEpoch;
   AQPending = op;
   [AQLock unlock];
   NEHotspotConfiguration *config = [[NEHotspotConfiguration alloc] initWithSSID:ssid passphrase:password isWEP:NO];
@@ -130,6 +144,8 @@ bool AQHotspotHelperAvailable(void) {
         // AlreadyAssociated never establishes ownership, and must never remove
         // another configuration. A newly applied config is ours only on nil.
         BOOL applied = error == nil;
+        if (op.epoch && [error.domain isEqualToString:NEHotspotConfigurationErrorDomain] &&
+            error.code == NEHotspotConfigurationErrorUserDenied) AQDeclinedEpoch = op.epoch;
         BOOL already = error && [error.domain isEqualToString:NEHotspotConfigurationErrorDomain] && error.code == NEHotspotConfigurationErrorAlreadyAssociated;
         BOOL remove = applied && (op.abandoned || !owner);
         if (applied && !remove) {

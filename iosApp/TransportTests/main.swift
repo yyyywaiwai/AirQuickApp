@@ -1,6 +1,33 @@
 import Foundation
 
 func check(_ condition: @autoclosure () -> Bool, line: Int = #line) { precondition(condition(), "line \(line)") }
+MainActor.assumeIsolated {
+    let navigation = AirQuickNavigation()
+    var events: [String] = []
+    check(!navigation.quickAction("unknown"))
+    navigation.open(.send)
+    check(navigation.quickAction("airquick.receive"))
+    navigation.attach { events.append(AirQuickNavigation.eventJSON($0)) }
+    let receive = #"{"type":"navigate","screen":"receive"}"#
+    check(events == [receive])
+    navigation.attach { events.append(AirQuickNavigation.eventJSON($0)) }
+    check(navigation.quickAction("airquick.receive"))
+    check(events == [receive, receive])
+    let link = URL(string: "airquickapp://receive")!
+    for value in ["airquickapp://receive?accept=1", "airquickapp://receive#key=anything",
+                  "airquickapp://user@receive", "airquickapp://receive/peer", "airquickapp://receive:80",
+                  "airquickapp://send", "airquickapp://qrcode#key=anything", "https://receive"] {
+        check(!navigation.openReceiveLink(URL(string: value)!))
+    }
+    check(navigation.openReceiveLink(link))
+    check(events == [receive, receive, receive])
+    let cold = AirQuickNavigation()
+    check(cold.openReceiveLink(link))
+    cold.attach { events.append(AirQuickNavigation.eventJSON($0)) }
+    check(events == [receive, receive, receive, receive])
+}
+print("AirQuickNavigation cold and warm start, Quick Action and receive-only URL tests passed")
+
 check(AirQuickCommand.decode(#"{"action":"respond","id":"id","accept":true}"#)?.accept == true)
 check(AirQuickCommand.decode(#"{"action":"deleteDownload","url":"file:///tmp/a.txt"}"#)?.url == "file:///tmp/a.txt")
 check(AirQuickCommand.decode(#"{"action":"deleteAllDownloads"}"#)?.action == "deleteAllDownloads")
@@ -91,6 +118,7 @@ transport.command(json: #"{"action":"respond","id":"pending","accept":false}"#)
 transport.command(json: #"{"action":"respond","id":"pending","accept":false}"#)
 check(AQNearbyBridge.shared.responses.count == 1)
 transport.command(json: #"{"action":"send","id":"tx","deviceId":"peer","text":"hello"}"#)
+check(transport.prefersBLE(for: "peer") && !transport.prefersBLE(for: "elsewhere"))
 check(AQNearbyBridge.shared.sentTexts == ["hello"])
 transport.command(json: #"{"action":"send","id":"tx","deviceId":"peer","text":"again"}"#)
 check(AQNearbyBridge.shared.sentTexts == ["hello"])
@@ -187,6 +215,33 @@ transport.command(json: #"{"action":"stopDiscovery"}"#)
 check(AQNearbyBridge.shared.discoveries == 0)
 NotificationCenter.default.post(name: .init("AQTransferChanged"), object: AQNearbyBridge.shared, userInfo: ["id": "tx", "direction": "outgoing", "state": "failed", "error": "sensitive path"])
 check(events.last?["error"] as? String == "transfer_failed")
+check(!transport.prefersBLE(for: "peer"))
+for extra in ["", "!"] {
+    let text = String(repeating: "📱", count: 1024) + extra
+    command(["action": "send", "id": "size", "deviceId": "peer", "text": text])
+    check(transport.prefersBLE(for: "peer") == extra.isEmpty)
+    NotificationCenter.default.post(name: .init("AQTransferChanged"), object: AQNearbyBridge.shared,
+                                    userInfo: ["id": "size", "direction": "outgoing", "state": "finished"])
+    check(!transport.prefersBLE(for: "peer"))
+}
+do {
+    let file = try FileManager.default.url(for: .cachesDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+        .appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+    func checkPath(_ urls: [String], ble: Bool) {
+        command(["action": "send", "id": "file-size", "deviceId": "peer", "urls": urls])
+        check(transport.prefersBLE(for: "peer") == ble)
+        NotificationCenter.default.post(name: .init("AQTransferChanged"), object: AQNearbyBridge.shared,
+                                        userInfo: ["id": "file-size", "direction": "outgoing", "state": "finished"])
+    }
+    try Data(count: 65536).write(to: file)
+    checkPath([file.absoluteString], ble: true)
+    checkPath([file.absoluteString, file.absoluteString], ble: false)
+    try Data(count: 65537).write(to: file)
+    checkPath([file.absoluteString], ble: false)
+    checkPath(["https://example.com/"], ble: true)
+    checkPath(["https://example.com/" + String(repeating: "a", count: 4096)], ble: false)
+}
 let outside = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
 try Data("test".utf8).write(to: outside)
 defer { try? FileManager.default.removeItem(at: outside) }
@@ -454,6 +509,7 @@ check(background.progress == 0.75)
 background.onExpiration?()
 check(!background.isRunning && background.completions.last == false)
 check(AQNearbyBridge.shared.cancelledOutgoing.contains("bg-send"))
+check(!transport.prefersBLE(for: "peer"))
 check(events.contains { $0["id"] as? String == "bg-send" && $0["error"] as? String == "background_expired" })
 let afterExpiry = events.count
 transferEvent("bg-send", "outgoing", "sending", ["progress": 0.9])

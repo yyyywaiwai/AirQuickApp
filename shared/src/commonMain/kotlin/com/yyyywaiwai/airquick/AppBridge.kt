@@ -143,8 +143,11 @@ class AppBridge(initialDeviceType: Int = 0) {
             "sharePreparation" -> (event["preparing"] as? JsonPrimitive)?.booleanOrNull?.let { sharePreparing = it }
             "onboarding" -> (event["show"] as? JsonPrimitive)?.booleanOrNull?.let { onboarding = it }
             "accessibility" -> (event["reduceMotion"] as? JsonPrimitive)?.booleanOrNull?.let { reduceMotion = it }
-            "navigate" -> event.string("screen").takeIf { it in setOf("receive", "send") }?.let {
-                navigationRequest = NavigationRequest(it, ++navigationSerial)
+            "navigate" -> event.string("screen").takeIf { it in setOf("receive", "send") }?.let { tab ->
+                // Opening a shortcut must not cancel a QR session or hide a pending transfer.
+                val direction = if (tab == "receive") "incoming" else "outgoing"
+                if (qrPairing != null || qrLinkId != null || transfers.any { !it.terminal && it.direction != direction }) return
+                navigationRequest = NavigationRequest(tab, ++navigationSerial)
             }
             "selectionThumbnail" -> {
                 val urls = event.array("urls").map { (it as? JsonPrimitive)?.contentOrNull }

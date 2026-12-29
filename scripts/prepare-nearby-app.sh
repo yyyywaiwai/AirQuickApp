@@ -1,5 +1,5 @@
 #!/bin/bash
-# Prepare the pinned Nearby tree with app-only BLE/LAN/hotspot overlays.
+# Prepare the pinned Nearby tree with app-only transport overlays.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CORE="$ROOT/AirQuickCore"
@@ -27,12 +27,17 @@ L2CAP_MEDIUM_HEADER='./internal/platform/implementation/apple/Mediums/BLE/GNCBLE
 L2CAP_MEDIUM='./internal/platform/implementation/apple/Mediums/BLE/GNCBLEMedium.m'
 PAYLOAD_MANAGER='./connections/implementation/payload_manager.cc'
 BWU_MANAGER='./connections/implementation/bwu_manager.cc'
+PLATFORM='./internal/platform/implementation/apple/platform.mm'
+AWARE='./internal/platform/implementation/apple/wifi_aware.mm'
+AWARE_SWIFT='./internal/platform/implementation/apple/Mediums/Aware/WiFiAwareMedium.swift'
+GRANT='./connections/implementation/aq_ingress_policy.h'
+CONTROLLER='./connections/implementation/offline_service_controller.cc'
 NW_PARAMS='./internal/platform/implementation/apple/Mediums/WiFiCommon/GNCNWParameters.m'
 WAIT_DISCOVERER='./connections/swift/NearbyConnections/Sources/Discoverer.swift'
 PACKAGE='./Package.swift'
 TRACKER='./connections/implementation/mediums/ble/discovered_peripheral_tracker'
 OLD_OVERLAYS=("$HOTSPOT" "$WIFI" "$BWU" "$PEER_CHANNEL" "$PEER_BASE_HEADER" "$PEER_BASE_SOURCE" "$PEER_PCP" "$PEER_GATE" "$L2CAP_BLE" "$L2CAP_BRIDGE" "$L2CAP_MEDIUM_HEADER" "$L2CAP_MEDIUM")
-OVERLAYS=("${OLD_OVERLAYS[@]}" "$NW_PARAMS" "$WAIT_DISCOVERER" "$PACKAGE" "$TRACKER.cc" "$TRACKER.h" "$PAYLOAD_MANAGER" "$DISCOVERY_PCP" "$NW_FRAMEWORK")
+OVERLAYS=("${OLD_OVERLAYS[@]}" "$NW_PARAMS" "$WAIT_DISCOVERER" "$PACKAGE" "$TRACKER.cc" "$TRACKER.h" "$PAYLOAD_MANAGER" "$DISCOVERY_PCP" "$NW_FRAMEWORK" "$PLATFORM" "$AWARE" "$AWARE_SWIFT" "$BWU_MANAGER" "$GRANT" "$CONTROLLER")
 LEGACY_HOTSPOT=440c6a388a8a579f9f6218a42439972aee5cc5fff7c06f77e810f9aa8608d601
 XCODE_USER_SCHEME='^\./\.swiftpm/xcode/xcuserdata/[^/]+\.xcuserdatad/xcschemes/xcschememanagement\.plist$'
 MODE="${1:---auto}"
@@ -65,10 +70,11 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' HUP INT TERM
 
-printf '%s\n' "${OLD_OVERLAYS[@]}" "${OVERLAYS[@]}" "$BWU_MANAGER" | LC_ALL=C sort -u > "$TMP/overlay.paths"
+printf '%s\n' "${OVERLAYS[@]}" | LC_ALL=C sort -u > "$TMP/overlay.paths"
 manifest() {
   local hashes="$1" dest="$2"
   awk -v discovery="$DISCOVERY_PCP" -v bonjour="$NW_FRAMEWORK" \
+      -v platform="$PLATFORM" -v aware="$AWARE" -v subscriber="$AWARE_SWIFT" -v grant="$GRANT" -v controller="$CONTROLLER" \
       -v a="$HOTSPOT" -v b="$WIFI" -v c="$BWU" -v p="$PEER_PCP" -v m="$BWU_MANAGER" -v n="$NW_PARAMS" -v d="$WAIT_DISCOVERER" -v q="$PACKAGE" -v t="$TRACKER.cc" -v h="$TRACKER.h" -v f="$PAYLOAD_MANAGER" -v added="$PEER_GATE" '
     FILENAME==ARGV[1] { if (allowed[$0]++) bad=1; total++; next }
     FILENAME==ARGV[2] {
@@ -77,19 +83,24 @@ manifest() {
     }
     { path=substr($0,67); if (path==added) bad=1; if (path in hash) { print hash[path] "  " path; found[path]++ } else print }
     END {
-      if ((discovery in hash) || (bonjour in hash)) {
-        if (count!=20 || !(discovery in hash) || !(bonjour in hash) || !(f in hash)) exit 1
-        count-=2
+      if (bad) exit 1
+      # Older app builds tracked only a subset of the current overlays.
+      if (count != total) {
+        if ((platform in hash) || (aware in hash) || (subscriber in hash) || (grant in hash) || (controller in hash)) exit 1
+        if ((discovery in hash) || (bonjour in hash)) {
+          if (count!=20 || !(discovery in hash) || !(bonjour in hash) || !(f in hash)) exit 1
+          count-=2
+        }
+        if (f in hash) {
+          if (count!=18 || !(t in hash) || !(h in hash)) exit 1
+          count--
+        }
+        if ((t in hash) || (h in hash)) {
+          if (count!=17 || !(t in hash) || !(h in hash)) exit 1
+          count-=2
+        }
+        if (!((count==3 && (a in hash) && (b in hash) && (c in hash)) || (count==12 && (a in hash) && (b in hash) && (c in hash) && (added in hash) && !(m in hash) && !(n in hash) && !(d in hash) && !(q in hash)) || (count==4 && (a in hash) && (p in hash) && (m in hash) && (n in hash)) || (count==13 && (a in hash) && (b in hash) && (c in hash) && (added in hash) && (n in hash) && !(m in hash) && !(d in hash) && !(q in hash)) || (count==14 && (a in hash) && (added in hash) && (n in hash) && (d in hash) && !(m in hash) && !(q in hash)) || (count==15 && (a in hash) && (added in hash) && (n in hash) && (d in hash) && (q in hash) && !(m in hash)))) exit 1
       }
-      if (f in hash) {
-        if (count!=18 || !(t in hash) || !(h in hash)) exit 1
-        count--
-      }
-      if ((t in hash) || (h in hash)) {
-        if (count!=17 || !(t in hash) || !(h in hash)) exit 1
-        count-=2
-      }
-      if (bad || !((count==3 && (a in hash) && (b in hash) && (c in hash)) || (count==12 && (a in hash) && (b in hash) && (c in hash) && (added in hash) && !(m in hash) && !(n in hash) && !(d in hash) && !(q in hash)) || (count==4 && (a in hash) && (p in hash) && (m in hash) && (n in hash)) || (count==13 && (a in hash) && (b in hash) && (c in hash) && (added in hash) && (n in hash) && !(m in hash) && !(d in hash) && !(q in hash)) || (count==14 && (a in hash) && (added in hash) && (n in hash) && (d in hash) && !(m in hash) && !(q in hash)) || (count==15 && (a in hash) && (added in hash) && (n in hash) && (d in hash) && (q in hash) && !(m in hash)))) exit 1
       for (path in hash) if (path!=added && found[path]!=1) exit 1
       if (added in hash) print hash[added] "  " added
     }
@@ -147,6 +158,8 @@ python3 "$APP/redact-hotspot.py" "$TREE"
 python3 "$APP/patch-ble-discovery.py" "$TREE"
 python3 "$APP/patch-lan-cache-wait.py" "$TREE"
 python3 "$APP/patch-network.py" "$TREE"
+(cd "$TREE" && patch -s -F 0 -p1 < "$APP/wifi-aware.patch")
+python3 "$APP/patch-aware.py" "$TREE"
 python3 "$APP/patch-package.py" "$TREE"
 if [[ -d "$TARGET" ]]; then
   # Preserve only Xcode's user scheme metadata; other .swiftpm files fail verification.

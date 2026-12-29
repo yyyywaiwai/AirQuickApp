@@ -35,7 +35,13 @@ previous_tracker = previous + [tracker + '.cc', tracker + '.h']
 previous_payload = previous_tracker + [payload_manager]
 diagnostics = ['connections/implementation/p2p_cluster_pcp_handler.cc',
                'internal/platform/implementation/apple/Mediums/WiFiCommon/GNCNWFramework.m']
-current = previous_payload + diagnostics
+previous_diagnostics = previous_payload + diagnostics
+platform = 'internal/platform/implementation/apple/platform.mm'
+aware = 'internal/platform/implementation/apple/wifi_aware.mm'
+aware_swift = 'internal/platform/implementation/apple/Mediums/Aware/WiFiAwareMedium.swift'
+aware_paths = [platform, aware, manager, 'connections/implementation/aq_ingress_policy.h',
+               'connections/implementation/offline_service_controller.cc']
+current = previous_diagnostics + [aware_swift] + aware_paths
 digest = lambda data: hashlib.sha256(data).hexdigest()
 
 
@@ -86,6 +92,7 @@ cp -R "$AQ_NEARBY_SOURCE" "$root/.build/nearby-sdk-product"
     make_patch('discovery-diagnostics.patch', diagnostics)
     make_patch('parallel-ble-discovery.patch', previous_tracker[-2:])
     make_patch('wait-for-file-wifi.patch', [payload_manager])
+    make_patch('wifi-aware.patch', aware_paths)
     def fake_script(name, paths):
         (app / name).write_text(f"""from pathlib import Path
 import sys
@@ -98,6 +105,7 @@ for name in {paths!r}:
     fake_script('patch-ble-discovery.py', [pcp])
     fake_script('patch-lan-cache-wait.py', [wait_discoverer])
     fake_script('patch-network.py', [params])
+    fake_script('patch-aware.py', [aware_swift])
     fake_script('patch-package.py', [package])
     output = root / '.build/airquick-app'
     output.mkdir(parents=True)
@@ -126,14 +134,19 @@ for name in {paths!r}:
         assert (target / pcp).read_text().endswith('patch-ble-discovery.py\n')
         assert (target / wait_discoverer).read_text().endswith('patch-lan-cache-wait.py\n')
         assert (target / package).read_text().endswith('patch-package.py\n')
-        assert (target / manager).read_bytes() == (baseline / manager).read_bytes()
+        for path in aware_paths:
+            assert (target / path).read_text().endswith('wifi-aware.patch\n')
+        assert (target / aware_swift).read_text().endswith('patch-aware.py\n')
         for path in previous_tracker[-2:]:
             assert (target / path).read_text().endswith('parallel-ble-discovery.patch\n')
         assert (target / payload_manager).read_text().endswith('wait-for-file-wifi.patch\n')
         for path in diagnostics:
             assert (target / path).read_text().endswith('discovery-diagnostics.patch\n')
         assert len(state.read_text().splitlines()) == len(current)
-    for paths in (old[:3], old, previous_lan, old + [params], old + [params, wait_discoverer], previous, previous_tracker, previous_payload, current):
+    # An incomplete Aware overlay must not masquerade as an older SDK of the same size.
+    install_previous(old[:-1] + [aware])
+    run(False)
+    for paths in (old[:3], old, previous_lan, old + [params], old + [params, wait_discoverer], previous, previous_tracker, previous_payload, previous_diagnostics, current):
         install_previous(paths)
         edit = target / 'other/file'
         original = edit.read_bytes()

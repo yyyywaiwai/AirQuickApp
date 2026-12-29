@@ -126,6 +126,7 @@ targets:
     platform: iOS
     sources:
       - AirQuickApp
+      - ../.build/airquick-app/nearby-sdk-product/internal/platform/implementation/apple/Mediums/Aware/WiFiAwareMedium.swift
       - ../AirQuickCore/Sources/AirQuickCore
     dependencies:
       - target: AirQuickShareExtension

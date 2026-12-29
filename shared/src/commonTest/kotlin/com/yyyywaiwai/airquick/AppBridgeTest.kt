@@ -102,6 +102,30 @@ class AppBridgeTest {
         assertEquals("", bridge.selectionThumbnail)
     }
 
+    @Test fun shortcutsLeaveTransfersAndPairingAlone() {
+        val bridge = AppBridge()
+        val receive = """{"type":"navigate","screen":"receive"}"""
+        bridge.update("""{"type":"qr","mode":"send","image":"image"}""")
+        bridge.update(receive)
+        assertNull(bridge.navigationRequest)
+        bridge.update("""{"type":"qr","mode":"off"}""")
+        bridge.update("""{"type":"qrLink","id":"pending"}""")
+        val prompt = bridge.navigationRequest!!
+        bridge.update(receive)
+        assertEquals(prompt, bridge.navigationRequest)
+        bridge.consumeNavigation(prompt)
+        bridge.update("""{"type":"qrLink","id":""}""")
+        bridge.update("""{"type":"transfer","id":"out","direction":"outgoing","state":"sending"}""")
+        bridge.update(receive)
+        assertNull(bridge.navigationRequest)
+        bridge.update("""{"type":"navigate","screen":"send"}""")
+        assertEquals("send", bridge.navigationRequest?.tab)
+        bridge.consumeNavigation(bridge.navigationRequest!!)
+        bridge.update("""{"type":"transfer","id":"out","direction":"outgoing","state":"finished"}""")
+        bridge.update(receive)
+        assertEquals("receive", bridge.navigationRequest?.tab)
+    }
+
     @Test fun navigationEventsRequestOnlyReceiveOrSendAndAreConsumedOnce() {
         val bridge = AppBridge()
         bridge.update("""{"type":"navigate","screen":"logs"}""")

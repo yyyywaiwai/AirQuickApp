@@ -23,6 +23,8 @@ private func syncAppIconToOS() {
 
 @main
 struct AirQuickApp: App {
+    @UIApplicationDelegateAdaptor(AirQuickAppDelegate.self) private var delegate
+
     init() {
         // Nearby stream writes must report EPIPE instead of terminating this app.
         signal(SIGPIPE, SIG_IGN)
@@ -30,7 +32,8 @@ struct AirQuickApp: App {
     var body: some Scene {
         WindowGroup { ComposeScreen().ignoresSafeArea()
                 .onOpenURL { url in
-                    if url.scheme == "airquickapp" { AirQuickTransport.shared.offerQRLink(url) }
+                    guard url.scheme == "airquickapp", !AirQuickNavigation.shared.openReceiveLink(url) else { return }
+                    AirQuickTransport.shared.offerQRLink(url)
                 } }
     }
 }
