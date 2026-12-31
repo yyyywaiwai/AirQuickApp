@@ -2,29 +2,128 @@
 
 English | [日本語](README.ja.md)
 
-![AirQuickApp](docs/images/header-expressive.png)
+[AirQuick product site](https://airquick.yyyywaiwai.com/en/) · [Support](https://airquick.yyyywaiwai.com/en/support/) · [Privacy policy](https://airquick.yyyywaiwai.com/en/privacy/)
+
+Use **Android’s built-in Quick Share** with AirQuickApp on your iPhone or iPad to send and receive files, folders, photos, videos and text. You don’t need to install anything extra on Android or jailbreak your iPhone or iPad.
+
+<img src="docs/images/header-expressive.png" alt="AirQuickApp" width="520">
 
 [![Download on the App Store](https://tools.applemediaservices.com/api/badges/download-on-the-app-store/black/en-us)](https://apps.apple.com/app/airquickapp/id6831516280)
 
-AirQuickApp is a Quick Share compatible app for non-jailbroken iPhone and iPad: send and receive files, photos and videos with Android devices running Quick Share. The UI is Compose Multiplatform + Material 3 Expressive; transport, file handling and sounds are Swift, sharing the transport core with the [AirQuick](https://github.com/yyyywaiwai/AirQuickTweak) jailbreak tweak.
+[Send to Android](#send-to-android) · [Receive from Android](#receive-from-android) · [Find your files](#where-received-files-go) · [QR codes](#share-by-qr-code) · [Share sheet](#sending-from-other-apps) · [Troubleshooting](#troubleshooting)
 
-You can pick a nearby device or [share by QR code](#share-by-qr-code). This is not an official Google app and does not support Google account integration.
+## Install
 
-| Item | Value |
+Download AirQuickApp from the [App Store](https://apps.apple.com/app/airquickapp/id6831516280) on an iPhone or iPad running iOS 16.0 or later.
+
+The first time you open the app, a short guide explains how to connect and when you can use the share sheet. Tap **?** in the top bar for help at any time.
+
+AirQuickApp is not an official Google app and does not support Google account integration.
+
+<a name="pick-a-nearby-device"></a>
+
+## Usage
+
+Bring the devices close together and turn on Bluetooth and Wi-Fi on both. On your iPhone or iPad, allow AirQuickApp to use Bluetooth and the local network.
+
+If the devices can’t reach each other over the same Wi-Fi, Android creates a temporary Wi-Fi network for the transfer. If iOS asks to join that network, allow it to continue the transfer. The prompt is separate from accepting the transfer and can appear before you compare codes.
+
+### Send to Android
+
+1. Open Quick Share on Android and set visibility to **Everyone** or **Everyone for 10 minutes**.
+2. In AirQuickApp, open **Send**. Tap **Select files** or **Select from Photos** and choose the items. For text, tap **Enter text**, type or paste your message, then tap **OK**.
+3. Choose the Android device from the list.
+4. Check that the 4-digit codes on both screens match, then accept the transfer on Android.
+
+### Receive from Android
+
+1. Keep **Receive** open in AirQuickApp on your iPhone or iPad.
+2. Select the items on Android, open Quick Share and choose your iPhone or iPad.
+3. Compare the 4-digit codes on both screens and review the items. Tap **Accept** in AirQuickApp if everything matches. Tap **Decline** if the codes differ or you don’t recognize the sender.
+
+### Where received files go
+
+| What you received | Where to look |
 |---|---|
-| App name | AirQuickApp ([App Store](https://apps.apple.com/app/airquickapp/id6831516280)) |
-| Bundle ID | `com.yyyywaiwai.AirQuickApp` |
-| iOS | 16.0 or later |
-| Version | 1.0.0 (build 14) |
-| Devices | arm64; arm64 Simulator only (no x86_64 Simulator) |
-| Languages | English (default), Japanese, Simplified Chinese, Polish. Follows the iOS language; no in-app switch |
-| Appearance | Light/dark follows iOS |
+| Documents and other files | **Downloads** in AirQuickApp or the Files app |
+| Individual photos and videos | The Photos app by default. Items that couldn’t be saved stay in **Downloads**. |
+| A folder | **Downloads** or the Files app. Photos and videos inside the folder stay there. |
+
+<a name="photos-and-videos"></a>
+
+To keep photos and videos in AirQuickApp, go to **Settings → Save photos and videos to → In the app**. To save them to Photos, allow AirQuickApp to add photos. The app removes its copy only after a successful import.
+
+When you receive a single folder, AirQuickApp keeps its name and subfolders under `Documents/Received/`. If the name is taken, it adds a number, such as `Album (1)`, instead of overwriting the folder. For other transfers, the app creates a new folder per transfer.
+
+### Share by QR code
+
+For best results, connect both devices to the same Wi-Fi. There’s no 4-digit code to compare, but the recipient still needs to review and accept the transfer. If pairing times out after 2 minutes, scan a new code.
+
+- **Send to Android:** Choose what to send in **Send** or open AirQuickApp from the [share sheet](#sending-from-other-apps). Tap the QR icon at the top right. After the recipient scans the code, check the device name and tap it to send.
+- **Receive from Android:** Tap the QR icon in **Receive**. Scan the code or tap **Choose from Photos** to use a saved image. You don’t need the Safari extension to scan in AirQuickApp.
+
+#### Receive with the Camera app
+
+1. The first time, go to **Settings → Apps → Safari → Extensions**, enable **AirQuickApp QR** and allow access to `quickshare.google`. On iOS 16 or 17, start at **Settings → Safari**.
+2. Scan the Android QR code with Camera and open the link in Safari. Tap **Open in AirQuickApp** at the bottom, even if the page says you can’t receive files.
+3. Tap **Start receiving** in AirQuickApp. If Android asks for a recipient, have the sender choose this device.
+4. Review the request and tap **Accept**.
+
+### Sending from other apps
+
+In Photos or another app, select the items and tap **Share → AirQuickApp**. You can send up to 1,024 files, photos and videos together. Selected text is sent as Quick Share text rather than as a file.
+
+The share sheet works **only when both devices can reach each other on the same Wi-Fi network (LAN)**, even with a QR code. If the devices are on different networks or guest Wi-Fi blocks communication between them, open **Send** in AirQuickApp instead.
+
+<a name="limitations"></a>
+
+## What you can send
+
+| Content | Limits per transfer |
+|---|---|
+| Files, photos and videos | Up to 1,024 items and 4 GiB in total, including files in subfolders. The app leaves 64 MiB free on the device. |
+| Text | One selection, up to 4 MiB in UTF-8. Send it separately from files. |
+
+To send a folder, use **Select files**. Hidden files and empty folders are skipped. Folders containing symbolic links are rejected.
+
+**Select from Photos** opens the iOS photo picker. Only the items you choose are copied into the app. AirQuickApp doesn’t ask for read access to your photo library.
+
+## Settings
+
+In **Settings**, change the **Device name** shown in Quick Share or choose where to save photos and videos. Device names must be 1–100 UTF-8 bytes with no control characters. In **Logs**, you can filter and export the app’s logs.
+
+AirQuickApp follows the iOS language and light or dark mode. It supports English (default), Japanese, Simplified Chinese and Polish. There’s no in-app language switch.
+
+## Troubleshooting
+
+### The other device isn’t listed
+
+Open Quick Share or **Receive** in AirQuickApp on the receiving device. Check that both devices have Bluetooth and Wi-Fi turned on. Discovery and transfers can fail depending on the Android device’s Quick Share implementation and settings.
+
+Even on the same Wi-Fi, the devices need a network that allows device-to-device traffic and multicast. The main app can use Android’s temporary transfer Wi-Fi instead. If you decline the iOS prompt to join or leave it unanswered for 30 seconds, the connection attempt ends.
+
+### Background transfers
+
+Keep the app open to start sending or accept a transfer. The transfer can then continue in the background for as long as iOS allows. On iOS 26 and later, you can stop it from the system progress display. Earlier versions of iOS allow limited background time.
+
+AirQuickApp doesn’t look for new devices or requests in the background. Force-quitting the app stops the transfer. It won’t resume automatically.
+
+### Device testing
+
+We haven’t tested iOS 16, large files or long transfers on real devices. Earlier builds were tested on an iPad Air M2 with a Xiaomi 14 (Android 16).
 
 ## Screenshots
 
 <img src="docs/images/en-US.jpg" alt="Sending, receiving and managing downloads in AirQuickApp on iPhone and iPad" width="660">
 
-## How it works
+## For developers
+
+<details>
+<summary>App architecture, network paths and background processing</summary>
+
+### How it works
+
+The UI uses Compose Multiplatform and Material 3 Expressive. Swift handles the transport, files and sounds.
 
 AirQuickApp finds the other device over Bluetooth or the local network and moves the data over Wi-Fi. Bluetooth Low Energy (BLE, the low-power form of Bluetooth that devices use to announce themselves to anything nearby) needs no shared network, so the app uses it to discover devices and, when nothing better is available, to start the connection. Wi-Fi is the faster link, so the file data goes over one of two Wi-Fi paths:
 
@@ -33,7 +132,7 @@ AirQuickApp finds the other device over Bluetooth or the local network and moves
 
 The app prefers the same LAN and uses the Android transfer Wi-Fi only when the LAN connection is not possible. Wi-Fi Aware is not used. When sending files via the Android hotspot, the app waits for the Wi-Fi handoff before sending file data. The initial BLE connection still carries discovery and negotiation.
 
-### The parts
+#### The parts
 
 ```mermaid
 flowchart TB
@@ -70,7 +169,7 @@ The share extension is a second entry point into the same code. It is a separate
 
 We tested a share extension signed with that entitlement on an iPad Air M2 (iPadOS 27.0.1) sending to a Xiaomi 14 (Android 16). No prompt appeared to join Android’s `DIRECT-` network, and `applyConfiguration` returned `NEHotspotConfigurationErrorDomain` code 11. Over a shared LAN, the same 12 MiB file arrived with a matching SHA-256 hash.
 
-### One transfer, step by step
+#### One transfer, step by step
 
 The diagram shows the app sending to an Android device without a QR code. Receiving is the same exchange with the roles swapped: the Android device starts the connection and announces the files, and you accept in the app. In both directions it is the Android device that creates the transfer Wi-Fi and the iPhone or iPad that joins it.
 
@@ -108,7 +207,7 @@ sequenceDiagram
 5. The sender announces what it will send. The receiver checks the confirmation code and accepts or declines.
 6. After the receiver accepts, the file data is sent, and both devices show the result.
 
-### Which path is used
+#### Which path is used
 
 The chart shows sending from the iPhone or iPad without a QR code. When receiving, the Android device starts the connection, and the same two paths are used.
 
@@ -151,80 +250,25 @@ Having the same network name (SSID) is not treated as being on the same LAN. Wha
 | Where it is available | The app and the share sheet | The app only |
 | What can stop it | Client isolation, as on many guest Wi-Fi networks, or a LAN address that is not resolved in time | The join confirmation is declined, or left unanswered until the attempt ends after 30 seconds |
 
-### Confirmation code
+#### Confirmation code
 
 Unless you pair by QR code, both devices show a 4-digit confirmation code before the transfer. Each device computes it on its own from the result of the UKEY2 key exchange, so two devices that exchanged keys with each other show the same code. If the other device shows a different code, the request on your screen did not come from that device: decline it. The code tells you which device is on the other end. It says nothing about how the file data is protected on the way.
 
-### In the background
+#### In the background
 
 Starting a send and accepting a receive both have to happen while the app is open. After that the transfer continues in the background only for as long as iOS lets the app run. When a transfer starts, the app asks iOS for that time in two ways: a background task (`UIApplication.beginBackgroundTask`), which gives a limited amount of time, and, on iOS 26 or later, a continued-processing task (`BGContinuedProcessingTask`), for which iOS shows a progress display that also lets you stop the transfer. If iOS ends the time before the transfer is done, the app cancels what is still in progress and shows it as failed. New devices and new receive requests are not discovered in the background. [Background transfers](#background-transfers) describes the same behaviour from the user's side.
 
-### Where received files go
+</details>
 
-When you receive a single folder, the app preserves its name and subfolders under `Documents/Received/`. If a folder with that name already exists, the app adds a number, for example `Album (1)`, rather than overwriting it. Photos and videos inside the folder stay there.
+<details>
+<summary>Project settings, signing, builds and tests</summary>
 
-For other transfers, the app creates a new folder per transfer. By default, it adds individually received photos and videos to the photo library and removes the app's copy only after a successful import. Files that stay in the app are available in **Downloads** and in the Files app.
-
-## Usage
-
-### Pick a nearby device
-
-1. Turn on Bluetooth and Wi-Fi on both devices, and allow the app to use Bluetooth and the local network.
-2. On the receiving device, open **Receive**. For Android Quick Share, make the device discoverable to others.
-3. On the sending device, open **Send** → **Select files** or **Select from Photos**, pick the items, then pick the destination device. For text, choose **Enter text**, type or paste it, tap **OK**, then pick the device.
-4. If iOS asks to join the Android device's transfer network, allow it as needed. This OS prompt is separate from accepting the received files.
-5. On the receiver, compare the confirmation codes shown on both devices and tap **Accept**. Received files open from Photos, the app's **Downloads**, or the Files app, depending on the destination.
-
-Folders can also be picked from **Select files**. A folder sends up to 1,024 files (4 GiB total) across all subfolders. Hidden files and empty folders are skipped. Folders containing symbolic links are rejected.
-
-On first launch the app shows a one-page introduction: how it works, how to connect, and the share-sheet limitation. The "?" button in the top bar shows how the app works and what it requires.
-
-### Share by QR code
-
-For best results, use the same Wi-Fi network on both devices. To send from the share sheet, both devices must be able to communicate over the same LAN.
-
-- **Send to Android:** Choose what to send in **Send** or open AirQuickApp from the share sheet. Tap the QR icon at the top right. After the recipient scans the code, check the device name and tap it to send.
-- **Receive in the app:** Tap the QR icon under **Receive**. Scan the code or tap **Choose from Photos**. No Safari extension is required.
-
-#### Receive with the Camera app
-
-First, go to **Settings → Apps → Safari → Extensions**, enable **AirQuickApp QR** and allow access to `quickshare.google`. On iOS 16 or 17, start at **Settings → Safari**.
-
-Scan the Android code with Camera and open the link in Safari. Tap **Open in AirQuickApp** at the bottom, even if Google says you can’t receive files.
-
-Tap **Start receiving** in AirQuickApp. If Android asks for a recipient, have the sender choose this device.
-
-There’s no 4-digit code to compare. Review the request and tap **Accept** to start the transfer. If pairing times out after 2 minutes, scan a new code.
-
-### Sending from other apps
-
-Select text in another app and choose **Share → AirQuickApp** to send it as Quick Share text, not as a file. Send one text selection (up to 4 MiB in UTF-8) at a time, separately from files. Sharing files, images and videos still supports up to 1,024 items.
-
-The share extension cannot use the Android transfer Wi-Fi, so sending from the share sheet works only when both devices can communicate over the same LAN. When they cannot, for example without a shared network or on a network with client isolation, open AirQuickApp and send from there. [Which path is used](#which-path-is-used) explains why.
-
-### Photos and videos
-
-**Select from Photos** opens the standard iOS photo picker; only the items you pick are copied into the app, and no photo library read permission is requested. Limits: 1,024 items / 4 GiB total, keeping 64 MiB free. Individually received photos and videos go to the photo library by default (add-only permission) or stay in the app — see the **Save photos and videos to** setting. Items that could not be saved stay in Downloads.
-
-### Background transfers
-
-Start sending or accept a receive request while the app is open, and the transfer continues in the background while iOS allows. On iOS 26 and later, a system task shows progress and lets you stop the transfer; earlier versions get limited background time. New devices and receive requests are not discovered in the background.
-
-### Settings
-
-**Settings** offers the device name (1–100 UTF-8 bytes, no control characters; used for Quick Share advertisement), the save destination for received photos and videos, and open-source **Licenses**. The **Downloads** screen lists files saved in the app; the **Logs** screen can filter and export app logs.
-
-## Limitations
-
-- The LAN path needs device-to-device traffic and multicast to be allowed on the network.
-- Sending from the share sheet works only when both devices can communicate over the same LAN, because the share extension cannot use the Android transfer Wi-Fi. Outside a shared LAN, open the app and send from there.
-- Discovery and transfer can fail depending on the Android device's Quick Share implementation and settings.
-- No always-on background reception and no resume after the app is force-quit.
-- iOS 16 devices and large or long transfers have not been verified on real hardware. Earlier builds were verified on an iPad Air M2 with a Xiaomi 14 (Android 16).
-
-## Install
-
-Download AirQuickApp from the [App Store](https://apps.apple.com/app/airquickapp/id6831516280).
+| Item | Value |
+|---|---|
+| Bundle ID | `com.yyyywaiwai.AirQuickApp` |
+| iOS | 16.0 or later |
+| Version | 1.3.0 (build 15) |
+| Devices | arm64; arm64 Simulator only (no x86_64 Simulator) |
 
 ### Build from source
 
@@ -238,7 +282,7 @@ The project files carry the author's identifiers. With a different Apple team yo
 
 The permitted background-task identifier follows `PRODUCT_BUNDLE_IDENTIFIER`, and the remaining `com.yyyywaiwai.AirQuickApp` strings in the Swift sources are log labels.
 
-## Build
+### Build
 
 Prerequisites: Xcode, XcodeGen, JDK 21 (`JAVA_HOME`; falls back to a JDK 21 registered with macOS, else Android Studio's bundled JBR), and network access for Gradle/Kotlin, SwiftPM and the pinned Google Nearby source.
 
@@ -265,12 +309,14 @@ DESTINATION='generic/platform=iOS' ./scripts/build.sh \
   -derivedDataPath .build/airquick-app/DerivedData
 ```
 
-## Tests
+### Tests
 
 ```sh
 ./scripts/test.sh          # host tests; the thumbnail test needs ffmpeg
 ./AirQuickCore/scripts/test.sh   # transport core tests
 ```
+
+</details>
 
 ## Related repositories
 
